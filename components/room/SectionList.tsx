@@ -7,6 +7,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { Section } from "@/components/room/RoomShell";
 import { CATEGORY_BY_KEY } from "@/lib/constants";
+import type { SectionCount } from "@/lib/summary";
 
 // named imports instead of `import * as Icons`, which shipped every lucide
 // icon to the browser just to look up these ten by name
@@ -23,12 +24,14 @@ function CategoryIcon({ section, size = 14 }: { section: Section; size?: number 
 export function SectionList({
   sections,
   activeId,
+  counts,
   onSelect,
   onAdd,
   onRemove,
 }: {
   sections: Section[];
   activeId: string | null;
+  counts?: Record<string, SectionCount>;
   onSelect: (id: string) => void;
   onAdd: () => void;
   onRemove: (s: Section) => void;
@@ -49,6 +52,7 @@ export function SectionList({
             key={s.id}
             section={s}
             active={s.id === activeId}
+            count={counts?.[s.id]}
             onClick={() => onSelect(s.id)}
             icon={<CategoryIcon section={s} />}
           />
@@ -74,6 +78,7 @@ export function SectionList({
             key={s.id}
             section={s}
             active={s.id === activeId}
+            count={counts?.[s.id]}
             onClick={() => onSelect(s.id)}
             icon={<Hash size={14} />}
             onRemove={() => onRemove(s)}
@@ -92,16 +97,19 @@ export function SectionList({
 function SectionRow({
   section,
   active,
+  count,
   onClick,
   icon,
   onRemove,
 }: {
   section: Section;
   active: boolean;
+  count?: SectionCount;
   onClick: () => void;
   icon: React.ReactNode;
   onRemove?: () => void;
 }) {
+  const done = count && count.total > 0 && count.solved === count.total;
   return (
     <li className="group relative">
       <button
@@ -110,11 +118,20 @@ function SectionRow({
         aria-current={active ? "true" : undefined}
         className={cn(
           "w-full text-left px-3 py-1.5 flex items-center gap-2 font-mono text-xs",
-          active ? "bg-bg-elevated text-accent-cyan" : "text-text-primary hover:bg-bg-elevated"
+          active ? "bg-bg-elevated text-accent-cyan" : "text-text-primary hover:bg-bg-elevated",
+          onRemove && "pr-8"
         )}
       >
         <span className={cn("opacity-80", active && "opacity-100")}>{icon}</span>
         <span className="truncate">{section.name}</span>
+        {count && count.total > 0 && (
+          <span
+            className={cn("ml-auto tabular-nums text-[10px]", done ? "text-accent-green" : "text-text-dim")}
+            title={`${count.solved} of ${count.total} solved`}
+          >
+            {count.solved}/{count.total}
+          </span>
+        )}
       </button>
       {onRemove && (
         <button

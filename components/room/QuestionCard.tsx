@@ -8,9 +8,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { ConfidenceBar } from "@/components/room/ConfidenceBar";
-import { relTime } from "@/lib/utils";
-import { MessageSquare, Lock, Trash2, Hand, X, ChevronDown, ChevronRight, Send, ShieldX } from "lucide-react";
+import { cn, relTime, userInk } from "@/lib/utils";
+import { checkFlagFormat } from "@/lib/flag-format";
+import { STOPPED, elapsed, formatElapsed, isRunning, loadTimer, pause, saveTimer, start, type TimerState } from "@/lib/timer";
+import type { NotesTemplate } from "@/lib/templates";
+import {
+  MessageSquare, Lock, Trash2, Hand, X, ChevronDown, ChevronRight, Send, ShieldX, Play, Pause, RotateCcw,
+} from "lucide-react";
 import type { Question } from "@/components/room/QuestionColumn";
 import type { Me, RoomFetch } from "@/components/room/RoomShell";
 import { apiPath } from "@/lib/api-path";
@@ -62,12 +68,14 @@ export function QuestionCard({
   question,
   me,
   csrfFetch,
+  template,
   onRemoved,
   onUpdated,
 }: {
   question: Question;
   me: Me;
   csrfFetch: RoomFetch;
+  template?: NotesTemplate | null;
   onRemoved: () => void;
   onUpdated: (patch: Partial<Question>) => void;
 }) {
@@ -76,6 +84,7 @@ export function QuestionCard({
   const [groups, setGroups] = useState<AnswerGroup[]>([]);
   const [strikes, setStrikes] = useState<Strike[]>([]);
   const [showDiscuss, setShowDiscuss] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const mySubmission = submissions.find((s) => s.user_fingerprint === me.fingerprint);
 
@@ -156,7 +165,7 @@ export function QuestionCard({
   }
 
   async function removeQuestion() {
-    if (!window.confirm("Delete this question?")) return;
+    setConfirmDelete(false);
     const res = await csrfFetch(`/api/questions/${question.id}`, { method: "DELETE" });
     if (res.ok) onRemoved();
   }
@@ -198,6 +207,7 @@ export function QuestionCard({
             className="w-14 bg-bg-deep border border-border px-1.5 py-0.5 text-text-primary text-[11px] font-mono"
           />
         </label>
+        <QuestionTimer questionId={question.id} solved={question.status === "solved"} />
         <div className="ml-auto flex items-center gap-1">
           <ClaimButton question={question} me={me} onToggle={(c) => patchQuestion({ claim: c })} />
           <button
@@ -212,7 +222,7 @@ export function QuestionCard({
           </button>
           <button
             type="button"
-            onClick={removeQuestion}
+            onClick={() => setConfirmDelete(true)}
             className="text-text-secondary hover:text-accent-red p-1"
             title="delete"
             aria-label="Delete question"
@@ -246,6 +256,7 @@ export function QuestionCard({
                 field="notes"
                 placeholder="working notes, partial findings, useful commands…"
                 user={{ name: me.display_name, color: me.color }}
+                emptyAction={template ? { label: `Insert ${template.title}`, html: template.html } : undefined}
               />
             </div>
           </div>
@@ -283,7 +294,87 @@ export function QuestionCard({
           {showDiscuss && <Discussion questionId={question.id} roomId={me.room_id} me={me} csrfFetch={csrfFetch} />}
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Delete this question?"
+        message="Its notes, answers and discussion go with it, for everyone in the room."
+        onConfirm={removeQuestion}
+        onClose={() => setConfirmDelete(false)}
+      />
     </article>
+  );
+}
+
+// ---------- per-question stopwatch ----------
+
+// lives in this browser only (localStorage), so it's "how long have I been
+// on this one", not a team clock. a solved question stops it.
+function QuestionTimer({ questionId, solved }: { questionId: string; solved: boolean }) {
+  const [state, setState] = useState<TimerState>(() =>
+    typeof window === "undefined" ? STOPPED : loadTimer(questionId)
+  );
+  const [, setTick] = useState(0);
+
+  // re-render once a second while running
+  useEffect(() => {
+    if (!isRunning(state)) return;
+    const id = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [state]);
+
+  useEffect(() => {
+    if (!solved) return;
+    setState((cur) => {
+      if (!isRunning(cur)) return cur;
+      const next = pause(cur);
+      saveTimer(questionId, next);
+      return next;
+    });
+  }, [solved, questionId]);
+
+  function update(next: TimerState) {
+    setState(next);
+    saveTimer(questionId, next);
+  }
+
+  const ms = elapsed(state);
+  const running = isRunning(state);
+
+  return (
+    <span
+      className="inline-flex items-center gap-0.5"
+      title="Your own stopwatch for this question (this browser only)"
+      data-timer
+    >
+      <button
+        type="button"
+        onClick={() => update(running ? pause(state) : start(state))}
+        className="p-1 text-text-secondary hover:text-accent-cyan"
+        aria-label={running ? "Pause timer" : "Start timer"}
+        aria-pressed={running}
+      >
+        {running ? <Pause size={11} /> : <Play size={11} />}
+      </button>
+      <span
+        className={cn(
+          "tabular-nums",
+          running ? "text-text-primary" : ms > 0 ? "text-text-secondary" : "text-text-dim"
+        )}
+      >
+        {formatElapsed(ms)}
+      </span>
+      {!running && ms > 0 && (
+        <button
+          type="button"
+          onClick={() => update(STOPPED)}
+          className="p-1 text-text-dim hover:text-accent-red"
+          aria-label="Reset timer"
+        >
+          <RotateCcw size={10} />
+        </button>
+      )}
+    </span>
   );
 }
 
@@ -333,8 +424,12 @@ function AnswerSection({
   const sortedGroups = groups.slice().sort((a, b) => b.team_confidence - a.team_confidence);
   const leader = sortedGroups[0];
 
+  // says something only when the value is clearly meant to be an NCL flag
+  const flag = checkFlagFormat(value);
+  const suggestion = flag.kind === "fix" ? flag.suggestion : null;
+
   async function save() {
-    if (!value.trim()) return;
+    if (!value.trim() || saving) return;
     setSaving(true);
     await onSubmit(value.trim(), confidence);
     setSaving(false);
@@ -447,11 +542,36 @@ function AnswerSection({
         <Input
           value={value}
           onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              save();
+            }
+          }}
           aria-label="Your answer"
           maxLength={2000}
-          placeholder="e.g. flag{wh4t_a_w0rld}"
+          placeholder="e.g. SKY-ABCD-1234"
           className="text-accent-green"
         />
+        {flag.kind === "ok" && (
+          <p className="font-mono text-[10px] text-accent-green" data-flag-check="ok">
+            well-formed NCL flag
+          </p>
+        )}
+        {flag.kind === "fix" && (
+          <p className="font-mono text-[10px] text-accent-amber flex flex-wrap items-center gap-x-2" data-flag-check="fix">
+            <span>{flag.hint}</span>
+            {suggestion && (
+              <button
+                type="button"
+                onClick={() => setValue(suggestion)}
+                className="text-accent-cyan hover:underline decoration-dotted underline-offset-2"
+              >
+                use {suggestion}
+              </button>
+            )}
+          </p>
+        )}
         <div className="flex items-center gap-3">
           <span className="font-mono text-[10px] uppercase tracking-wider text-text-dim">
             confidence
@@ -604,7 +724,7 @@ function Discussion({
           <li key={m.id} className="flex gap-2">
             <span className="status-dot mt-1.5 flex-none" style={{ background: m.color }} />
             <div>
-              <span style={{ color: m.color }}>{m.display_name}</span>{" "}
+              <span className="user-ink" style={userInk(m.color)}>{m.display_name}</span>{" "}
               <span className="text-text-dim text-[10px]">{relTime(m.created_at)}</span>
               <div className="text-text-primary whitespace-pre-wrap">{m.body}</div>
             </div>

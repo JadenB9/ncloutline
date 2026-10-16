@@ -2,7 +2,8 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { getBrowserSupabase } from "@/lib/supabase/client";
-import { DIFFICULTIES, DIFFICULTY_LABEL, type DifficultyTier, CATEGORY_BY_KEY } from "@/lib/constants";
+import { DIFFICULTIES, DIFFICULTY_LABEL, DIFFICULTY_COLOR, type DifficultyTier, CATEGORY_BY_KEY } from "@/lib/constants";
+import { templateFor } from "@/lib/templates";
 import { Button } from "@/components/ui/button";
 import { QuestionCard } from "@/components/room/QuestionCard";
 import { Plus } from "lucide-react";
@@ -28,10 +29,14 @@ export function QuestionColumn({
   section,
   me,
   csrfFetch,
+  onChanged,
 }: {
   section: Section;
   me: Me;
   csrfFetch: RoomFetch;
+  // the shell keeps the solved/total counts; tell it after our own writes so
+  // they move right away instead of on the realtime echo
+  onChanged?: () => void;
 }) {
   const [questions, setQuestions] = useState<Question[]>([]);
   const [loading, setLoading] = useState(true);
@@ -100,14 +105,22 @@ export function QuestionColumn({
     if (!res.ok) return;
     const data = (await res.json()) as { question: Question };
     setQuestions((prev) => (prev.some((q) => q.id === data.question.id) ? prev : [...prev, data.question]));
+    onChanged?.();
   }
 
   // merge our own edits in right away instead of waiting on the realtime echo
   function updateQuestion(id: string, patch: Partial<Question>) {
     setQuestions((prev) => prev.map((q) => (q.id === id ? { ...q, ...patch } : q)));
+    onChanged?.();
+  }
+
+  function removeQuestion(id: string) {
+    setQuestions((prev) => prev.filter((q) => q.id !== id));
+    onChanged?.();
   }
 
   const blurb = section.category_key ? CATEGORY_BY_KEY[section.category_key]?.blurb : null;
+  const template = templateFor(section.category_key);
 
   return (
     <div className="p-4 max-w-4xl mx-auto">
@@ -148,7 +161,8 @@ export function QuestionColumn({
                 onAdd={() => addQuestion(d)}
                 me={me}
                 csrfFetch={csrfFetch}
-                onRemoved={(id) => setQuestions((prev) => prev.filter((q) => q.id !== id))}
+                template={template}
+                onRemoved={removeQuestion}
                 onUpdated={updateQuestion}
               />
             );
@@ -165,6 +179,7 @@ function DifficultyGroup({
   onAdd,
   me,
   csrfFetch,
+  template,
   onRemoved,
   onUpdated,
 }: {
@@ -173,14 +188,14 @@ function DifficultyGroup({
   onAdd: () => void;
   me: Me;
   csrfFetch: RoomFetch;
+  template: ReturnType<typeof templateFor>;
   onRemoved: (id: string) => void;
   onUpdated: (id: string, patch: Partial<Question>) => void;
 }) {
-  const color = difficulty === "easy" ? "#00FF88" : difficulty === "medium" ? "#FFB800" : "#FF3355";
   return (
     <section>
       <div className="flex items-center gap-2 mb-2">
-        <span className="status-dot" style={{ background: color }} />
+        <span className="status-dot" style={{ background: DIFFICULTY_COLOR[difficulty] }} />
         <h2 className="font-mono text-xs uppercase tracking-wider text-text-secondary">
           {DIFFICULTY_LABEL[difficulty]}
         </h2>
@@ -209,6 +224,7 @@ function DifficultyGroup({
                 question={q}
                 me={me}
                 csrfFetch={csrfFetch}
+                template={template}
                 onRemoved={() => onRemoved(q.id)}
                 onUpdated={(patch) => onUpdated(q.id, patch)}
               />

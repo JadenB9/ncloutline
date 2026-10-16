@@ -6,6 +6,7 @@ import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
+import { ListChecks } from "lucide-react";
 import * as Y from "yjs";
 import { encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
 // y-supabase ships files under lib/ but main points to a missing root file
@@ -23,6 +24,9 @@ export type CollabEditorProps = {
   user: { name: string; color: string };
   className?: string;
   readOnly?: boolean;
+  // offered under an empty editor: one click drops this html in (a category
+  // checklist for the notes, see lib/templates.ts)
+  emptyAction?: { label: string; html: string };
 };
 
 function toBase64(bytes: Uint8Array) {
@@ -131,6 +135,7 @@ export function CollabEditor({
   user,
   className,
   readOnly,
+  emptyAction,
 }: CollabEditorProps) {
   const providerRef = useRef<{ doc: Y.Doc; provider: ApiBackedProvider } | null>(null);
 
@@ -168,5 +173,25 @@ export function CollabEditor({
     };
   }, [editor]);
 
-  return <EditorContent editor={editor} className={className ?? "tiptap-editor"} />;
+  // insertContent goes through the shared Y.Doc, so the whole team gets the
+  // checklist, not just this tab
+  function insertTemplate() {
+    if (!editor || !emptyAction) return;
+    editor.chain().focus().insertContent(emptyAction.html).run();
+  }
+
+  return (
+    <>
+      <EditorContent editor={editor} className={className ?? "tiptap-editor"} />
+      {emptyAction && editor && !readOnly && editor.isEmpty && (
+        <button
+          type="button"
+          onClick={insertTemplate}
+          className="mt-1.5 inline-flex items-center gap-1 font-mono text-[11px] text-accent-cyan hover:underline decoration-dotted underline-offset-2"
+        >
+          <ListChecks size={12} aria-hidden /> {emptyAction.label}
+        </button>
+      )}
+    </>
+  );
 }

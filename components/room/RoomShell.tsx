@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
-import { ChevronDown, Menu, X } from "lucide-react";
+import { Fragment, useEffect, useState, useCallback, useRef } from "react";
+import { Check, ChevronDown, Keyboard, Link2, Menu, X } from "lucide-react";
 import { SectionList } from "@/components/room/SectionList";
 import { QuestionColumn } from "@/components/room/QuestionColumn";
 import { ActivityFeed } from "@/components/room/ActivityFeed";
 import { PresenceList } from "@/components/room/PresenceList";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { ConfirmDialog, Dialog, PromptDialog } from "@/components/ui/dialog";
 import { getBrowserSupabase, setSupabaseAuthToken } from "@/lib/supabase/client";
 import { BACKEND_ASLEEP_MSG } from "@/lib/constants";
 import { apiPath, inviteLink } from "@/lib/api-path";
 import { csrfFetch } from "@/lib/auth/csrf-client";
+import type { RoomSummary } from "@/lib/summary";
 
 export type Me = {
   room_id: string;
@@ -35,8 +38,17 @@ async function describeFailure(res: Response) {
   if (res.status === 0) return "Network error. Your last change wasn't saved.";
   if (res.status >= 502 && res.status <= 504) return BACKEND_ASLEEP_MSG;
   if (res.status === 401) return "Your session has expired. Leave and rejoin the room.";
+  if (res.status === 429) return "Slow down a little -- too many changes at once.";
   const data = (await res.clone().json().catch(() => null)) as { error?: string } | null;
   return `Couldn't save that change${data?.error ? ` (${data.error})` : ""}.`;
+}
+
+// shortcuts only fire when nobody is typing: not in a field, not in one of
+// the tiptap editors, and not while a dialog is up
+function typingSomewhere(target: EventTarget | null) {
+  if (document.querySelector("dialog[open]")) return true;
+  if (!(target instanceof Element)) return false;
+  return Boolean(target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])"));
 }
 
 export function RoomShell({ me, initialSections }: { me: Me; initialSections: Section[] }) {
@@ -47,6 +59,10 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
   const presenceTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [navOpen, setNavOpen] = useState(false);
+  const [summary, setSummary] = useState<RoomSummary | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [removing, setRemoving] = useState<Section | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   // every write in the room goes through here, so it's the one place that
   // tells the user when something didn't save. a network failure comes back
@@ -101,6 +117,36 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
     };
   }, [me.room_id]);
 
+  // solved / total per section and the points tally in the header
+  const loadSummary = useCallback(async () => {
+    const res = await fetch(apiPath("/api/summary")).catch(() => null);
+    if (!res?.ok) return;
+    setSummary((await res.json()) as RoomSummary);
+  }, []);
+
+  useEffect(() => {
+    loadSummary();
+  }, [loadSummary, sections.length]);
+
+  // a question changing anywhere in the room (someone else solving one in a
+  // section we're not looking at) moves the counts too
+  useEffect(() => {
+    const supabase = getBrowserSupabase();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const channel = supabase
+      .channel(`room:${me.room_id}:summary`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "questions" }, () => {
+        // a burst of edits becomes one reload
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(loadSummary, 400);
+      })
+      .subscribe();
+    return () => {
+      if (timer) clearTimeout(timer);
+      supabase.removeChannel(channel);
+    };
+  }, [me.room_id, loadSummary]);
+
   // presence heartbeat so the PresenceList has accurate last_seen_at
   useEffect(() => {
     const tick = () => {
@@ -116,11 +162,38 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
     };
   }, [activeSectionId]);
 
+  // keyboard: j / k walk the sections, ? lists the shortcuts, Esc closes the
+  // phone section list
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setNavOpen(false);
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey || typingSomewhere(e.target)) return;
+      if (e.key === "?") {
+        e.preventDefault();
+        setHelpOpen(true);
+        return;
+      }
+      if (e.key === "j" || e.key === "k") {
+        e.preventDefault();
+        setActiveSectionId((cur) => {
+          if (sections.length === 0) return cur;
+          const i = sections.findIndex((s) => s.id === cur);
+          const next = e.key === "j" ? Math.min(sections.length - 1, i + 1) : Math.max(0, i - 1);
+          return sections[next]?.id ?? cur;
+        });
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sections]);
+
   const activeSection = sections.find((s) => s.id === activeSectionId) ?? null;
 
-  async function addSection() {
-    const name = window.prompt("Name for new custom section?");
-    if (!name) return;
+  async function addSection(name: string) {
+    setAddOpen(false);
     const res = await roomFetch("/api/sections", {
       method: "POST",
       body: JSON.stringify({ name }),
@@ -133,8 +206,8 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
   }
 
   async function removeSection(section: Section) {
+    setRemoving(null);
     if (!section.is_custom) return;
-    if (!window.confirm(`Delete "${section.name}"? Questions inside will be removed.`)) return;
     const res = await roomFetch(`/api/sections/${section.id}`, { method: "DELETE" });
     if (res.ok) {
       setSections((prev) => prev.filter((s) => s.id !== section.id));
@@ -157,7 +230,13 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
 
   return (
     <div className="min-h-screen flex flex-col">
-      <RoomHeader roomCode={me.room_code} me={me} onLogout={logout} />
+      <RoomHeader
+        roomCode={me.room_code}
+        me={me}
+        summary={summary}
+        onLogout={logout}
+        onHelp={() => setHelpOpen(true)}
+      />
 
       {notice && (
         <div
@@ -186,6 +265,11 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
       >
         <Menu size={14} className="text-text-secondary" />
         <span className="flex-1 truncate">{activeSection?.name ?? "Sections"}</span>
+        {summary && summary.total > 0 && (
+          <span className="text-[10px] text-text-dim tabular-nums">
+            {summary.solved}/{summary.total} solved
+          </span>
+        )}
         <ChevronDown size={14} className={navOpen ? "rotate-180 transition-transform" : "transition-transform"} />
       </button>
 
@@ -197,9 +281,10 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
           <SectionList
             sections={sections}
             activeId={activeSectionId}
+            counts={summary?.sections}
             onSelect={selectSection}
-            onAdd={addSection}
-            onRemove={removeSection}
+            onAdd={() => setAddOpen(true)}
+            onRemove={(s) => setRemoving(s)}
           />
           <div className="border-t border-border mt-2">
             <PresenceList roomId={me.room_id} me={me} />
@@ -212,6 +297,7 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
               section={activeSection}
               me={me}
               csrfFetch={roomFetch}
+              onChanged={loadSummary}
             />
           ) : (
             <div className="grid place-items-center h-full text-text-dim font-mono text-xs">
@@ -224,25 +310,55 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
           <ActivityFeed roomId={me.room_id} />
         </aside>
       </div>
+
+      <PromptDialog
+        open={addOpen}
+        title="New custom section"
+        label="Section name"
+        placeholder="e.g. Scoreboard, Tools, Parking lot"
+        maxLength={60}
+        onSubmit={addSection}
+        onClose={() => setAddOpen(false)}
+      />
+      <ConfirmDialog
+        open={removing !== null}
+        title={`Delete "${removing?.name ?? ""}"?`}
+        message="The questions inside it go away for everyone in the room."
+        onConfirm={() => removing && removeSection(removing)}
+        onClose={() => setRemoving(null)}
+      />
+      <ShortcutsDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   );
 }
 
-function RoomHeader({ roomCode, me, onLogout }: { roomCode: string; me: Me; onLogout: () => void }) {
-  const [copied, setCopied] = useState<string | null>(null);
+function RoomHeader({
+  roomCode,
+  me,
+  summary,
+  onLogout,
+  onHelp,
+}: {
+  roomCode: string;
+  me: Me;
+  summary: RoomSummary | null;
+  onLogout: () => void;
+  onHelp: () => void;
+}) {
+  const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
   async function copy() {
     try {
       await navigator.clipboard.writeText(inviteLink(roomCode));
-      setCopied("Invite link copied");
+      setCopied("yes");
     } catch {
-      setCopied("Copy failed");
+      setCopied("failed");
     }
     setTimeout(() => setCopied(null), 1500);
   }
   return (
-    <header className="border-b border-border px-4 py-2.5 flex items-center gap-3 bg-bg-deep/80 text-sm">
-      <span className="font-display font-semibold text-text-primary">NCL Arena</span>
-      <span className="text-text-dim">/</span>
+    <header className="border-b border-border px-3 sm:px-4 py-2 flex items-center gap-2 sm:gap-3 bg-bg-deep/80 text-sm">
+      <span className="hidden sm:inline font-display font-semibold text-text-primary">NCL Arena</span>
+      <span className="hidden sm:inline text-text-dim">/</span>
       <button
         onClick={copy}
         className="font-mono text-[13px] text-accent-cyan hover:underline decoration-dotted underline-offset-2"
@@ -251,21 +367,77 @@ function RoomHeader({ roomCode, me, onLogout }: { roomCode: string; me: Me; onLo
       >
         {roomCode}
       </button>
-      {copied && <span role="status" className="text-accent-green text-xs">{copied}</span>}
-      <div className="ml-auto flex items-center gap-3">
-        <span
-          className="status-dot"
-          style={{ background: me.color }}
-          aria-hidden
-        />
-        <span className="text-text-primary text-[13px]">{me.display_name}</span>
+      <button
+        onClick={copy}
+        className="h-7 w-7 inline-flex items-center justify-center rounded-md text-text-secondary hover:text-text-primary hover:bg-bg-elevated"
+        title="Copy invite link"
+        aria-label="Copy invite link"
+      >
+        {copied === "yes" ? <Check size={14} className="text-accent-green" /> : <Link2 size={14} />}
+      </button>
+      <span role="status" className="hidden sm:inline text-xs text-accent-green">
+        {copied === "yes" ? "Invite link copied" : copied === "failed" ? "Copy failed" : ""}
+      </span>
+      <div className="ml-auto flex items-center gap-2 sm:gap-3 min-w-0">
+        {summary && summary.total > 0 && (
+          <span
+            className="hidden md:inline font-mono text-[11px] text-text-dim tabular-nums"
+            title="solved questions and the points they're worth"
+          >
+            {summary.solved}/{summary.total} solved · {summary.solved_points} pts
+          </span>
+        )}
+        <span className="status-dot" style={{ background: me.color }} aria-hidden />
+        <span className="text-text-primary text-[13px] truncate max-w-[6.5rem] sm:max-w-[12rem]">
+          {me.display_name}
+        </span>
         <button
           onClick={onLogout}
           className="text-text-secondary hover:text-accent-red text-[13px]"
         >
           Leave
         </button>
+        <button
+          type="button"
+          onClick={onHelp}
+          className="hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-md text-text-secondary hover:text-text-primary hover:bg-bg-elevated"
+          title="Keyboard shortcuts"
+          aria-label="Keyboard shortcuts"
+        >
+          <Keyboard size={15} />
+        </button>
+        <ThemeToggle />
       </div>
     </header>
+  );
+}
+
+const SHORTCUTS: Array<[string, string]> = [
+  ["j", "Next section"],
+  ["k", "Previous section"],
+  ["Enter", "Submit the answer you're typing"],
+  ["Esc", "Close this, or the section list on a phone"],
+  ["?", "Show this list"],
+];
+
+function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <Dialog open={open} onClose={onClose} title="Keyboard shortcuts">
+      <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-sm">
+        {SHORTCUTS.map(([key, what]) => (
+          <Fragment key={key}>
+            <dt>
+              <kbd className="inline-block min-w-[1.75rem] text-center font-mono text-[11px] px-1.5 py-0.5 rounded border border-border bg-bg-elevated text-text-primary">
+                {key}
+              </kbd>
+            </dt>
+            <dd className="text-text-secondary">{what}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      <p className="text-xs text-text-dim">
+        Shortcuts stay out of the way while you&apos;re typing in a field or an editor.
+      </p>
+    </Dialog>
   );
 }
