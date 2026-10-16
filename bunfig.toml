@@ -1,0 +1,4 @@
+# `bun test` runs the unit tests under tests/. the preload stubs the env vars
+# lib/env.ts insists on and the "server-only" marker package.
+[test]
+preload = ["./tests/setup.ts"]
