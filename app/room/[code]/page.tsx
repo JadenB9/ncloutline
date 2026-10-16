@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { JWT_COOKIE, verifySession } from "@/lib/auth/jwt";
+import { JWT_COOKIE, signRealtimeToken, verifySession } from "@/lib/auth/jwt";
 import { getAdminSupabase } from "@/lib/supabase/server";
 import { RoomShell } from "@/components/room/RoomShell";
 import { dbUnreachable } from "@/lib/api/guard";
@@ -47,7 +47,9 @@ export default async function RoomPage({ params }: { params: Params }) {
         fingerprint: session.fingerprint,
         display_name: session.display_name,
         color: session.color,
-        token,
+        // a separate read-only token for the realtime socket, not the session
+        // cookie itself -- see signRealtimeToken
+        token: await signRealtimeToken(session),
       }}
       initialSections={sections ?? []}
     />
@@ -66,7 +68,7 @@ function RoomUnavailable({ code, message }: { code: string; message: string }) {
           <Link
             href={`/room/${code}`}
             prefetch={false}
-            className="flex-1 h-10 inline-flex items-center justify-center rounded-md bg-accent-cyan text-white text-sm font-medium hover:bg-[#6E9AF2]"
+            className="flex-1 h-10 inline-flex items-center justify-center rounded-md bg-accent-cyan text-white text-sm font-medium hover:bg-accent-cyan-hover"
           >
             Try again
           </Link>

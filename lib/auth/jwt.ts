@@ -33,9 +33,32 @@ export async function signSession(claims: Omit<SessionClaims, "role">) {
     .sign(secret);
 }
 
+// the room page hands the browser a token for the realtime socket, and that
+// token ends up in the page's javascript. it used to be the session cookie
+// itself, so a script that got hold of it could call every write route. this
+// one carries the same claims (RLS reads room_id and fingerprint off it) plus
+// scope=realtime, which verifySession refuses, so it can only ever subscribe.
+export async function signRealtimeToken(session: SessionClaims) {
+  return new SignJWT({
+    room_id: session.room_id,
+    fingerprint: session.fingerprint,
+    display_name: session.display_name,
+    color: session.color,
+    role: "authenticated",
+    scope: "realtime",
+  })
+    .setProtectedHeader({ alg: ALG })
+    .setIssuedAt()
+    .setExpirationTime("24h")
+    .setSubject(session.fingerprint)
+    .sign(secret);
+}
+
 export async function verifySession(token: string): Promise<SessionClaims | null> {
   try {
     const { payload } = await jwtVerify(token, secret, { algorithms: [ALG] });
+    // a realtime token is not a session
+    if (payload.scope !== undefined) return null;
     return payload as unknown as SessionClaims;
   } catch {
     return null;
