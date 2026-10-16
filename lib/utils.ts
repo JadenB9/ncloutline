@@ -20,6 +20,13 @@ export function newFingerprint() {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// style for an element with the .user-ink class, which renders a member's
+// colour as text and tones it down on the light theme (see globals.css)
+export function userInk(color: string | null | undefined): React.CSSProperties | undefined {
+  if (!color) return undefined;
+  return { "--user-color": color } as React.CSSProperties;
+}
+
 export function relTime(iso: string | Date): string {
   const d = typeof iso === "string" ? new Date(iso) : iso;
   const diff = (Date.now() - d.getTime()) / 1000;

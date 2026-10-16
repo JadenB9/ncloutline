@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { getBrowserSupabase } from "@/lib/supabase/client";
-import { relTime } from "@/lib/utils";
+import { relTime, userInk } from "@/lib/utils";
 import { apiPath } from "@/lib/api-path";
 
 type Event = {
@@ -77,11 +77,11 @@ export function ActivityFeed({ roomId }: { roomId: string }) {
             <li key={e.id} className="flex items-start gap-2 text-[11px] font-mono text-text-secondary animate-slide-in">
               <span
                 className="status-dot mt-1.5 flex-none"
-                style={{ background: e.actor_color ?? "#5A6679" }}
+                style={{ background: e.actor_color ?? "var(--c-neutral)" }}
               />
               <div className="flex-1 min-w-0">
                 <div>
-                  <span style={{ color: e.actor_color ?? undefined }}>
+                  <span className={e.actor_color ? "user-ink" : undefined} style={userInk(e.actor_color)}>
                     {e.actor_display_name ?? "system"}
                   </span>{" "}
                   <span className="text-text-primary">{verb}</span>

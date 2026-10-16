@@ -1,16 +1,18 @@
 import { RoomEntry } from "@/components/landing/RoomEntry";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { NCL_CATEGORIES } from "@/lib/constants";
 
 export default function LandingPage() {
   return (
     <main className="min-h-screen w-full flex flex-col">
-      <header className="px-6 py-4 flex items-center justify-between border-b border-border/60">
+      <header className="px-4 sm:px-6 py-3 flex items-center gap-3 border-b border-border/60">
         <span className="font-display text-[15px] font-semibold tracking-tight text-text-primary">
           NCL Arena
         </span>
         <span className="hidden sm:inline text-[13px] text-text-dim">
           National Cyber League practice
         </span>
+        <ThemeToggle className="ml-auto" />
       </header>
 
       <section className="flex-1 flex flex-col items-center justify-center px-6 py-10">

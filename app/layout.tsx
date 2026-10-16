@@ -1,5 +1,6 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, Instrument_Sans, JetBrains_Mono } from "next/font/google";
+import { THEME_COLOR } from "@/lib/theme";
 import "./globals.css";
 
 const sans = Inter({
@@ -29,9 +30,31 @@ export const metadata: Metadata = {
   },
 };
 
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: THEME_COLOR.light },
+    { media: "(prefers-color-scheme: dark)", color: THEME_COLOR.dark },
+  ],
+};
+
+// runs in <head> before anything paints, so someone who picked light never
+// sees a dark flash first. same key and attribute as the rest of j4den.com
+// (frontend/public/js/theme-attr.js): "light" saved, or nothing saved and a
+// device in light mode, means data-theme="light"; otherwise dark.
+const themeScript = `(function(){try{var s=localStorage.getItem('theme');if(s==='light'||(!s&&matchMedia('(prefers-color-scheme: light)').matches)){document.documentElement.setAttribute('data-theme','light')}}catch(e){}})()`;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${sans.variable} ${displayFace.variable} ${mono.variable}`}>
+    // the script above sets data-theme before react hydrates, so the server
+    // html (no attribute) and the dom can disagree on purpose
+    <html
+      lang="en"
+      className={`${sans.variable} ${displayFace.variable} ${mono.variable}`}
+      suppressHydrationWarning
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
       <body className="antialiased">{children}</body>
     </html>
   );

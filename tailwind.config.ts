@@ -1,4 +1,12 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
+
+// every colour reads a CSS variable from globals.css, where the dark and the
+// light values live side by side. the variables hold bare rgb channels
+// ("14 15 20") so tailwind's opacity modifiers (bg-bg-elevated/60) still work.
+function v(name: string) {
+  return `rgb(var(${name}) / <alpha-value>)`;
+}
 
 const config: Config = {
   content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}"],
@@ -6,30 +14,34 @@ const config: Config = {
     extend: {
       colors: {
         bg: {
-          base: "#0E0F14",
-          deep: "#0C0D11",
-          panel: "#14161C",
-          elevated: "#1A1D25",
+          base: v("--bg-base"),
+          deep: v("--bg-deep"),
+          panel: v("--bg-panel"),
+          elevated: v("--bg-elevated"),
         },
         border: {
-          DEFAULT: "#262A33",
-          strong: "#343945",
+          DEFAULT: v("--border"),
+          strong: v("--border-strong"),
         },
         text: {
-          primary: "#E9EBEF",
-          secondary: "#9BA1AD",
-          dim: "#6A7180",
+          primary: v("--text-primary"),
+          secondary: v("--text-secondary"),
+          dim: v("--text-dim"),
         },
         accent: {
-          cyan: "#5B8DEF",
-          green: "#46B98C",
-          amber: "#D9A13B",
-          red: "#E0565E",
+          cyan: v("--accent"),
+          "cyan-hover": v("--accent-hover"),
+          "cyan-active": v("--accent-active"),
+          green: v("--green"),
+          "green-hover": v("--green-hover"),
+          "green-active": v("--green-active"),
+          amber: v("--amber"),
+          red: v("--red"),
         },
         diff: {
-          easy: "#46B98C",
-          medium: "#D9A13B",
-          hard: "#E0565E",
+          easy: v("--green"),
+          medium: v("--amber"),
+          hard: v("--red"),
         },
       },
       fontFamily: {
@@ -46,10 +58,10 @@ const config: Config = {
         xl: "16px",
       },
       boxShadow: {
-        hard: "0 1px 2px 0 rgba(0,0,0,0.5)",
-        soft: "0 1px 2px rgba(0,0,0,0.4), 0 8px 24px -8px rgba(0,0,0,0.5)",
-        glow: "0 0 0 3px rgba(91,141,239,0.18)",
-        "glow-green": "0 0 0 3px rgba(70,185,140,0.18)",
+        hard: "var(--shadow-hard)",
+        soft: "var(--shadow-soft)",
+        glow: "0 0 0 3px rgb(var(--accent) / 0.18)",
+        "glow-green": "0 0 0 3px rgb(var(--green) / 0.18)",
       },
       keyframes: {
         "cursor-blink": {
@@ -72,7 +84,15 @@ const config: Config = {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    require("tailwindcss-animate"),
+    // `light:` applies while <html data-theme="light"> is set, which is how
+    // the rest of j4den.com marks light mode. dark is the default and
+    // carries no attribute.
+    plugin(({ addVariant }) => {
+      addVariant("light", ':root[data-theme="light"] &');
+    }),
+  ],
 };
 
 export default config;

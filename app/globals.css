@@ -3,13 +3,80 @@
 @tailwind utilities;
 
 @layer base {
+  /* dark is the default. light is <html data-theme="light">, the same marker
+     and localStorage key as the rest of j4den.com, so a visitor who picked a
+     theme on the home page gets it here too. tailwind.config.ts maps every
+     colour utility onto these variables; they hold bare rgb channels so the
+     opacity modifiers keep working. */
   :root {
     color-scheme: dark;
+
+    --bg-deep: 12 13 17;
+    --bg-base: 14 15 20;
+    --bg-panel: 20 22 28;
+    --bg-elevated: 26 29 37;
+    --border: 38 42 51;
+    --border-strong: 52 57 69;
+    --text-primary: 233 235 239;
+    --text-secondary: 155 161 173;
+    --text-dim: 106 113 128;
+
+    --accent: 91 141 239;
+    --accent-hover: 110 154 242;
+    --accent-active: 74 123 219;
+    --green: 70 185 140;
+    --green-hover: 84 198 154;
+    --green-active: 58 165 123;
+    --amber: 217 161 59;
+    --red: 224 86 94;
+
+    --shadow-hard: 0 1px 2px 0 rgba(0, 0, 0, 0.5);
+    --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px -8px rgba(0, 0, 0, 0.5);
+
+    /* status dots, difficulty markers and the confidence colours are set from
+       inline styles, so they get full colours rather than channels */
+    --c-green: rgb(var(--green));
+    --c-amber: rgb(var(--amber));
+    --c-red: rgb(var(--red));
+    --c-neutral: rgb(var(--text-dim));
+    --c-idle: rgb(var(--border-strong));
+
+    /* member colours were picked to pop on a dark surface. as text on a light
+       one they get pulled this far toward the text colour (see .user-ink) */
+    --user-mix: 0%;
+  }
+
+  :root[data-theme="light"] {
+    color-scheme: light;
+
+    --bg-deep: 238 240 244;
+    --bg-base: 244 245 248;
+    --bg-panel: 255 255 255;
+    --bg-elevated: 246 247 250;
+    --border: 217 221 229;
+    --border-strong: 191 197 209;
+    --text-primary: 21 24 31;
+    --text-secondary: 75 81 96;
+    --text-dim: 107 114 128;
+
+    --accent: 47 103 216;
+    --accent-hover: 38 90 196;
+    --accent-active: 30 77 173;
+    --green: 31 143 99;
+    --green-hover: 26 128 88;
+    --green-active: 22 112 77;
+    --amber: 154 101 0;
+    --red: 199 58 67;
+
+    --shadow-hard: 0 1px 2px 0 rgba(20, 24, 40, 0.08);
+    --shadow-soft: 0 1px 2px rgba(20, 24, 40, 0.06), 0 8px 24px -8px rgba(20, 24, 40, 0.16);
+
+    --user-mix: 48%;
   }
 
   html, body {
-    background: #0C0D11;
-    color: #E9EBEF;
+    background: rgb(var(--bg-deep));
+    color: rgb(var(--text-primary));
     font-family: var(--font-sans);
   }
 
@@ -17,7 +84,7 @@
     /* single quiet vignette instead of a texture — keeps surfaces flat and calm */
     background-image: radial-gradient(
       1200px 600px at 50% -10%,
-      rgba(91, 141, 239, 0.06),
+      rgb(var(--accent) / 0.06),
       transparent 70%
     );
     background-repeat: no-repeat;
@@ -25,14 +92,14 @@
   }
 
   *:focus-visible {
-    outline: 2px solid rgba(91, 141, 239, 0.7);
+    outline: 2px solid rgb(var(--accent) / 0.7);
     outline-offset: 2px;
     border-radius: 4px;
   }
 
   ::selection {
-    background: rgba(91, 141, 239, 0.3);
-    color: #E9EBEF;
+    background: rgb(var(--accent) / 0.3);
+    color: rgb(var(--text-primary));
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -46,14 +113,14 @@
 
 @layer components {
   .panel {
-    background: #14161C;
-    border: 1px solid #262A33;
+    background: rgb(var(--bg-panel));
+    border: 1px solid rgb(var(--border));
     border-radius: 12px;
   }
 
   .panel-elevated {
-    background: #1A1D25;
-    border: 1px solid #262A33;
+    background: rgb(var(--bg-elevated));
+    border: 1px solid rgb(var(--border));
     border-radius: 12px;
   }
 
@@ -61,7 +128,7 @@
     transition: border-color 150ms ease;
   }
   .card-glow:hover {
-    border-color: #343945;
+    border-color: rgb(var(--border-strong));
   }
 
   /* status dot, 6px — not a pill badge */
@@ -73,16 +140,21 @@
     flex: none;
   }
 
+  /* a member's colour used as text. set --user-color inline. */
+  .user-ink {
+    color: color-mix(in oklab, var(--user-color), rgb(var(--text-primary)) var(--user-mix));
+  }
+
   .scroll-thin::-webkit-scrollbar {
     width: 6px;
     height: 6px;
   }
   .scroll-thin::-webkit-scrollbar-thumb {
-    background: #262A33;
+    background: rgb(var(--border));
     border-radius: 3px;
   }
   .scroll-thin::-webkit-scrollbar-thumb:hover {
-    background: #343945;
+    background: rgb(var(--border-strong));
   }
 
   /* tiptap content inside question cards */
@@ -94,9 +166,45 @@
   .tiptap-editor .ProseMirror p.is-editor-empty:first-child::before {
     content: attr(data-placeholder);
     float: left;
-    color: #6A7180;
+    color: rgb(var(--text-dim));
     pointer-events: none;
     height: 0;
+  }
+  /* the starter-kit nodes a checklist template inserts */
+  .tiptap-editor .ProseMirror ul {
+    list-style: disc;
+    padding-left: 1.25rem;
+  }
+  .tiptap-editor .ProseMirror ol {
+    list-style: decimal;
+    padding-left: 1.25rem;
+  }
+  .tiptap-editor .ProseMirror code {
+    font-family: var(--font-mono);
+    font-size: 0.8em;
+    background: rgb(var(--bg-elevated));
+    border: 1px solid rgb(var(--border));
+    border-radius: 4px;
+    padding: 0 0.3em;
+  }
+  .tiptap-editor .ProseMirror pre {
+    font-family: var(--font-mono);
+    font-size: 0.8em;
+    background: rgb(var(--bg-elevated));
+    border: 1px solid rgb(var(--border));
+    border-radius: 6px;
+    padding: 0.5rem 0.75rem;
+    margin: 0.25rem 0;
+    overflow-x: auto;
+  }
+  .tiptap-editor .ProseMirror pre code {
+    background: none;
+    border: 0;
+    padding: 0;
+    font-size: inherit;
+  }
+  .tiptap-editor .ProseMirror strong {
+    color: rgb(var(--text-primary));
   }
   .collaboration-cursor__caret {
     border-left: 1px solid;
@@ -115,6 +223,7 @@
     font-family: var(--font-mono);
     padding: 0 4px;
     border-radius: 3px;
+    /* always dark ink: the label sits on the member's own bright colour */
     color: #0C0D11;
     white-space: nowrap;
     line-height: 1rem;

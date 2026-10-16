@@ -120,17 +120,24 @@ export const STATUS_LABEL = {
   solved: "Solved",
 } as const;
 
+// css variables from globals.css, so these follow the light/dark theme
 export const STATUS_COLOR = {
-  not_started: "#5A6679",
-  in_progress: "#FFB800",
-  solved: "#00FF88",
+  not_started: "var(--c-neutral)",
+  in_progress: "var(--c-amber)",
+  solved: "var(--c-green)",
 } as const;
 
 export type QuestionStatus = keyof typeof STATUS_LABEL;
 
+export const DIFFICULTY_COLOR: Record<DifficultyTier, string> = {
+  easy: "var(--c-green)",
+  medium: "var(--c-amber)",
+  hard: "var(--c-red)",
+};
+
 // confidence bar color stops
 export function confidenceColor(pct: number) {
-  if (pct < 33) return "#FF3355";
-  if (pct < 66) return "#FFB800";
-  return "#00FF88";
+  if (pct < 33) return "var(--c-red)";
+  if (pct < 66) return "var(--c-amber)";
+  return "var(--c-green)";
 }

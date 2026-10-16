@@ -63,7 +63,7 @@ export function PresenceList({ roomId, me }: { roomId: string; me: Me }) {
             >
               <span
                 className="status-dot"
-                style={{ background: online ? m.color : "#3a4258" }}
+                style={{ background: online ? m.color : "var(--c-idle)" }}
                 aria-label={online ? "online" : "idle"}
               />
               <span className={isMe ? "text-accent-cyan" : "text-text-primary"}>
