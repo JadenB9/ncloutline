@@ -4,32 +4,35 @@ import { COOKIE_PATH, CSRF_COOKIE } from "@/lib/auth/cookies";
 // edge middleware. sets strict security headers and seeds the CSRF cookie.
 // supabase realtime URL must be in connect-src or the websocket is blocked.
 
-const SUPABASE_ORIGIN = (() => {
+export function buildCsp(opts: { supabaseUrl?: string; dev: boolean }) {
+  let supabaseOrigin = "";
   try {
-    return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).origin;
+    supabaseOrigin = new URL(opts.supabaseUrl ?? "").origin;
   } catch {
-    return "";
+    // no supabase configured: connect-src stays 'self'
   }
-})();
+  const supabaseWs = supabaseOrigin.replace(/^http/, "ws");
 
-const SUPABASE_WS =
-  SUPABASE_ORIGIN.replace(/^http/, "ws") || "";
-
-function buildCsp() {
   const directives = [
     "default-src 'self'",
     // next.js needs unsafe-inline for small style injection. unsafe-eval only in dev for HMR.
-    `script-src 'self' ${process.env.NODE_ENV === "development" ? "'unsafe-eval'" : ""} 'unsafe-inline'`,
+    `script-src 'self' ${opts.dev ? "'unsafe-eval' " : ""}'unsafe-inline'`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    `connect-src 'self' ${SUPABASE_ORIGIN} ${SUPABASE_WS}`.trim(),
+    `connect-src 'self' ${supabaseOrigin} ${supabaseWs}`.trim(),
     "frame-ancestors 'self' https://j4den.com https://*.j4den.com",
     "base-uri 'self'",
     "form-action 'self'",
+    "object-src 'none'",
   ];
   return directives.join("; ");
 }
+
+const CSP = buildCsp({
+  supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+  dev: process.env.NODE_ENV === "development",
+});
 
 function randomToken() {
   const bytes = new Uint8Array(24);
@@ -40,12 +43,17 @@ function randomToken() {
 export function middleware(req: NextRequest) {
   const res = NextResponse.next();
 
-  res.headers.set("Content-Security-Policy", buildCsp());
+  res.headers.set("Content-Security-Policy", CSP);
   res.headers.set("X-Content-Type-Options", "nosniff");
   res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   // served inside the j4den.com frame via reverse proxy, so DENY would break
   // the integration. SAMEORIGIN is already implied by frame-ancestors above.
   res.headers.set("Permissions-Policy", "geolocation=(), microphone=(), camera=()");
+  // only over https (vercel, and j4den.com through the proxy), never for a
+  // local `next start`
+  if (req.nextUrl.protocol === "https:") {
+    res.headers.set("Strict-Transport-Security", "max-age=31536000");
+  }
 
   // seed the CSRF cookie if missing so client JS can echo it on writes
   const existing = req.cookies.get(CSRF_COOKIE);
