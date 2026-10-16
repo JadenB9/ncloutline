@@ -3,7 +3,7 @@
 Collaborative team workspace for practicing National Cyber League challenges. Real-time shared notes (Tiptap + Yjs), per-user answer voting with a team-confidence bar, strike votes for wrong answers, per-question discussion threads, and live presence. Up to **7 collaborators per room**.
 
 **Production:** https://j4den.com/NCLtest
-**Stack:** Next.js 14 (App Router) · Supabase (Postgres + Realtime + RLS) · Tiptap + Yjs (via y-supabase) · jose JWT · argon2id token hashing · Tailwind · shadcn/ui primitives · Vercel.
+**Stack:** Next.js 15 (App Router) · React 19 · Supabase (Postgres + Realtime + RLS) · Tiptap + Yjs (via y-supabase) · jose JWT · argon2id token hashing · Tailwind · shadcn/ui primitives · Vercel.
 
 ---
 
@@ -101,17 +101,19 @@ That's it. Future iterations: push to `main` on the `ncloutline` repo → Vercel
 | Rate limiting            | `lib/ratelimit.ts` + `check_rate_limit()` SQL function (Supabase Postgres, no Upstash) |
 | CSRF                     | `lib/auth/csrf.ts` + `middleware.ts` double-submit cookie |
 | JWT session              | `lib/auth/jwt.ts` (signed with `SUPABASE_JWT_SECRET` so RLS can read it) |
-| CSP + security headers   | `middleware.ts` |
+| CSP + security headers   | `middleware.ts`, `lib/csp.ts` |
+| Light / dark theme       | `lib/theme.ts`, pre-paint script in `app/layout.tsx`, tokens in `app/globals.css` |
+| Flag format check        | `lib/flag-format.ts` (answer box in QuestionCard) |
+| Per-question stopwatch   | `lib/timer.ts` (QuestionCard header) |
+| Notes templates per module | `lib/templates.ts` |
+| Scoreboard counts        | `lib/summary.ts`, `app/api/summary/route.ts` |
+| Keyboard shortcuts       | `components/room/RoomShell.tsx` (`j` / `k` sections, `?` list, `Esc` close) |
 
-## Design constraints honored
+## Theme
 
-- Deep navy → near-black gradient with 1px 8%-opacity grid overlay
-- Cyan `#00E5FF` + terminal green `#00FF88` accents only
-- Border radius maxes at 4px (no `rounded-xl` anywhere)
-- 6px status dots for presence, not badge pills
-- JetBrains Mono for headings/codes, Inter for body (loaded via `next/font`)
-- Terminal prompt `$ ncl-arena:~/room/{CODE} >` header on room pages
-- Dense dashboard layout, no hero lorem ipsum
+Dark is the default. Light is `<html data-theme="light">`, the same marker j4den.com uses, and the choice is saved in `localStorage.theme` so it carries across the site. With nothing saved it follows the device. A small script in `<head>` sets the attribute before paint, and the sun/moon button in the header flips it. Colors are CSS variables in `app/globals.css`, so the Tailwind token names (`bg-bg-panel`, `text-text-primary`, ...) work in both modes.
+
+Type is JetBrains Mono for headings and codes, Inter for body, loaded through `next/font`. Border radius stays small and presence uses 6px dots rather than badge pills.
 
 ## Deviations from the original spec (and why)
 
@@ -143,4 +145,13 @@ bun build        # production build (run once before first deploy to sanity-chec
 bun start        # start a built server locally
 bun lint         # ESLint
 bun run typecheck # tsc --noEmit
+bun test         # unit tests (flag check, timer, templates, summary, jwt, csrf, csp)
 ```
+
+### End-to-end run
+
+`tests/e2e/run.mjs` drives a production build with Playwright against a small mock of the Supabase REST API (`tests/e2e/mock-supabase.mjs`), so it needs no real project. It checks both themes, a 390px phone layout, the `/NCLtest` base path for assets and fonts, and the main room flows. Build with the mock URL baked in, then run it (the header of the script has the exact commands). Playwright is not a dependency here; set `PLAYWRIGHT_MODULE` to an install of it.
+
+### Dependency overrides
+
+`package.json` pins `prosemirror-view` (paste XSS fix) and a few build-tool packages (`ws`, `postcss`, `source-map-js`, `brace-expansion`) to patched versions. What is left in `bun audit` is the Tiptap 2 core and its markdown-it chain, which only fix in a major upgrade.
