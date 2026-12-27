@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { signRealtimeToken, signSession, verifySession, type SessionClaims } from "@/lib/auth/jwt";
 import { csrfOk, extractCsrfFromRequest } from "@/lib/auth/csrf";
 import { getClientIp } from "@/lib/ratelimit";
+import { addressBucket } from "@/lib/address";
 import { generateRoomCode, isValidRoomCode } from "@/lib/room-code";
 import { ROOM_CODE_ALPHABET } from "@/lib/constants";
 
@@ -98,6 +99,21 @@ describe("client ip behind the j4den.com proxy", () => {
     expect(
       getClientIp(req({ "x-ncl-client-ip": " 9.9.9.9 ", "x-ncl-proxy-secret": "s3cret", "x-forwarded-for": "1.2.3.4" }))
     ).toBe("9.9.9.9");
+  });
+});
+
+describe("rate limit buckets", () => {
+  test("one ipv6 network is one caller, however the address is written", () => {
+    const home = addressBucket("2001:db8:0:12::1");
+    expect(home).toBe("2001:db8:0:12::/64");
+    expect(addressBucket("2001:0db8:0000:0012:ffff:1:2:3")).toBe(home);
+    expect(addressBucket("2001:db8:0:13::1")).not.toBe(home);
+    expect(addressBucket("2001:db8::1")).toBe("2001:db8:0:0::/64");
+  });
+
+  test("ipv4 stays as it is", () => {
+    expect(addressBucket("1.2.3.4")).toBe("1.2.3.4");
+    expect(addressBucket("::ffff:1.2.3.4")).toBe("1.2.3.4");
   });
 });
 

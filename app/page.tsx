@@ -42,11 +42,17 @@ export default function LandingPage() {
         </p>
       </section>
 
-      <footer className="px-6 py-4 border-t border-border/60 flex items-center justify-between text-[12px] text-text-dim">
-        <span>Only people with the room code can get in</span>
-        <a href="https://j4den.com" className="hover:text-text-secondary">
-          j4den.com
-        </a>
+      <footer className="px-6 py-4 border-t border-border/60 text-[12px] leading-relaxed text-text-dim">
+        <p className="mb-2">
+          Not affiliated with the National Cyber League. Don&apos;t use it during the
+          Individual Game, and don&apos;t paste challenges or answers.
+        </p>
+        <div className="flex items-center justify-between">
+          <span>Only people with the room code can get in</span>
+          <a href="https://j4den.com" className="hover:text-text-secondary">
+            j4den.com
+          </a>
+        </div>
       </footer>
     </main>
   );

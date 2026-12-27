@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "crypto";
 import { getAdminSupabase } from "@/lib/supabase/server";
 import { dbUnreachable } from "@/lib/api/guard";
+import { addressBucket } from "@/lib/address";
 
 export type RateLimitResult = { ok: boolean; bucket: string; down?: boolean };
 
@@ -12,7 +13,7 @@ export async function rateLimit(opts: {
   max: number;
   windowSeconds: number;
 }): Promise<RateLimitResult> {
-  const bucket = `${opts.key}:${opts.ip}`;
+  const bucket = `${opts.key}:${addressBucket(opts.ip)}`;
   const supabase = getAdminSupabase();
   const { data, error, status } = await supabase.rpc("check_rate_limit", {
     p_bucket: bucket,
