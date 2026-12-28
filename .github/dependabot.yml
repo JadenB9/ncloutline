@@ -19,3 +19,6 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # Newer 0.x versions need code changes around sign-in.
+      - dependency-name: "@supabase/ssr"
+        update-types: ["version-update:semver-minor"]
