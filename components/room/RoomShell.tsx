@@ -12,6 +12,7 @@ import { setRoomToken } from "@/lib/supabase/client";
 import { connectRoom, onBack, onRows } from "@/lib/live";
 import { BACKEND_ASLEEP_MSG } from "@/lib/constants";
 import { apiPath, inviteLink } from "@/lib/api-path";
+import { saveOpenDocs } from "@/lib/shared-doc";
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import type { RoomSummary } from "@/lib/summary";
 
@@ -226,6 +227,7 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
   }
 
   async function logout() {
+    await saveOpenDocs();
     await csrfFetch("/api/me", { method: "DELETE" }).catch(() => {});
     // a plain "/" would leave the app for the j4den.com home page
     window.location.href = apiPath("/");

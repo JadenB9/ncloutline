@@ -278,6 +278,16 @@ export class SharedDoc {
     this.scheduleSave(SAVE_AFTER_MS);
   }
 
+  // someone is leaving the room, which ends the session: what isn't saved yet
+  // has to be in before that
+  async finish() {
+    if (this.gone || !(this.dirty || this.saving)) return;
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    const res = await this.put(Y.encodeStateAsUpdate(this.doc)).catch(() => null);
+    if (res?.ok) this.dirty = false;
+  }
+
   // ---- who's using it ----
 
   // called on every look-up, so one nobody ends up showing closes too
@@ -345,6 +355,14 @@ export function getSharedDoc(questionId: string) {
   }
   d.touch();
   return d;
+}
+
+// waits for the last edits, but not for ever
+export function saveOpenDocs(atMostMs = 4000) {
+  return Promise.race([
+    Promise.all([...docs.values()].map((d) => d.finish())),
+    new Promise((done) => setTimeout(done, atMostMs)),
+  ]);
 }
 
 if (typeof window !== "undefined") {

@@ -82,6 +82,16 @@ describe("the shared notes", () => {
     }
   });
 
+  test("go out at once when somebody leaves the room", async () => {
+    const d = open("leave", empty);
+    await wait(20);
+    type(d, "last words");
+    await d.finish();
+    expect(saves).toBe(1);
+    await d.finish();
+    expect(saves).toBe(1);
+  });
+
   test("save one burst of typing once", async () => {
     const d = open("e", empty);
     for (const c of "hello") type(d, c);
