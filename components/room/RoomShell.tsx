@@ -34,6 +34,7 @@ export type Section = {
 
 export type RoomFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
+const RENEW_TOKEN_MS = 6 * 60 * 60 * 1000; // it's good for 24 hours
 const SESSION_OVER = "Your session has expired. Leave and rejoin the room.";
 
 // turn a failed write into something worth showing the user
@@ -76,11 +77,13 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
     return res;
   }, []);
 
+  const tokenSince = useRef(0);
   // the realtime connection carries our room token, so RLS lets it see the
   // room. a layout effect, because the components below subscribe in effects
   // of their own and those run before an ordinary one up here.
   useLayoutEffect(() => {
     setRoomToken(me.token);
+    tokenSince.current = Date.now();
   }, [me.token]);
 
   useEffect(() => connectRoom(me.room_id), [me.room_id]);
@@ -150,17 +153,22 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
   }, [loadSummary]);
 
   // presence heartbeat so the PresenceList has accurate last_seen_at. the
-  // answer brings a new token when the session was renewed.
+  // answer brings a new token when the session was renewed. tabs share the
+  // session but not the token, so a tab whose own is getting old asks for one.
   useEffect(() => {
     const tick = async () => {
+      const renew = Date.now() - tokenSince.current > RENEW_TOKEN_MS;
       const res = await csrfFetch("/api/presence", {
         method: "POST",
-        body: JSON.stringify({ section_id: activeSectionId }),
+        body: JSON.stringify({ section_id: activeSectionId, renew }),
       }).catch(() => null);
       if (res?.status === 401) setNotice(SESSION_OVER);
       if (!res?.ok) return;
       const data = (await res.json().catch(() => null)) as { token?: string } | null;
-      if (data?.token) setRoomToken(data.token);
+      if (data?.token) {
+        setRoomToken(data.token);
+        tokenSince.current = Date.now();
+      }
     };
     tick();
     const timer = setInterval(tick, 15000);

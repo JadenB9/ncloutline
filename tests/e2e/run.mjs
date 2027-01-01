@@ -563,6 +563,21 @@ async function main() {
         const now = (await ctx.cookies(APP)).find((k) => k.name === "ncl_session");
         return decodeJwt(now.value).iat >= claims.iat;
       }, "not renewed");
+      // a second tab: its session was renewed elsewhere, its own token wasn't
+      const tab = await ctx.newPage();
+      await tab.goto(`${APP}/room/${code}`, { waitUntil: "networkidle" });
+      const ping = async (name) => {
+        const answer = tab.waitForResponse((r) => r.url().endsWith("/api/presence") && r.request().method() === "POST");
+        await tab.getByRole("button", { name }).click();
+        return Boolean((await (await answer).json()).token);
+      };
+      assert(!(await ping("Cryptography")), "a new token without need");
+      await tab.evaluate(() => {
+        const now = Date.now;
+        Date.now = () => now() + 7 * 3600_000;
+      });
+      assert(await ping("Log Analysis"), "a tab that's been open for long got no new token");
+      await tab.close();
       await ctx.clearCookies({ name: "ncl_session" });
       await p.getByRole("button", { name: "Open Source Intelligence" }).click();
       await p.getByText("Your session has expired").waitFor();

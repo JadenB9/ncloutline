@@ -9,6 +9,7 @@ export const runtime = "nodejs";
 
 const Body = z.object({
   section_id: z.string().uuid().nullable(),
+  renew: z.boolean().optional(), // this tab's realtime token is getting old
 });
 
 // heartbeat + last viewed section. called every ~15s from the room page.
@@ -32,7 +33,7 @@ export async function POST(req: Request) {
   if (error) return bad("presence failed", 500);
 
   // someone who left has no row any more and gets no new session either
-  if (mine.length > 0 && needsRenewal(auth.session)) {
+  if (mine.length > 0 && (parsed.data.renew || needsRenewal(auth.session))) {
     (await cookies()).set({ name: JWT_COOKIE, value: await signSession(auth.session), ...JWT_COOKIE_OPTIONS });
     return NextResponse.json({ ok: true, token: await signRealtimeToken(auth.session) });
   }
