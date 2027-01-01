@@ -73,7 +73,7 @@ j4den.com runs on Cloudflare Pages, and the worker in the j4den repo (`frontend/
 
 That's it. Future iterations: push to `main` on the `ncloutline` repo → Vercel redeploys → j4den.com proxies through automatically, no j4den.com redeploy needed.
 
-`vercel.json` makes Vercel install into an empty folder. With the packages kept from an earlier build, every build failed once an update had changed them.
+`vercel.json` makes Vercel start every build from nothing and try a failed one once more. At the end of December 2026 updates that built fine on GitHub kept failing on Vercel, which starts from what an earlier build left behind, and the site stayed on an old version without a word. After an update, look whether Vercel's check on the commit is green.
 
 ---
 
