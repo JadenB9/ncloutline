@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { signRealtimeToken, signSession, verifySession, type SessionClaims } from "@/lib/auth/jwt";
+import { needsRenewal, signRealtimeToken, signSession, verifySession, type SessionClaims } from "@/lib/auth/jwt";
+import { colorForFingerprint, newFingerprint } from "@/lib/utils";
 import { csrfOk, extractCsrfFromRequest } from "@/lib/auth/csrf";
 import { getClientIp } from "@/lib/ratelimit";
 import { addressBucket } from "@/lib/address";
@@ -31,6 +32,17 @@ describe("session jwt", () => {
     expect(await verifySession("garbage")).toBeNull();
   });
 
+  test("is renewed after six hours of use, with the same claims", async () => {
+    const session = (await verifySession(await signSession(claims)))!;
+    const hour = 60 * 60 * 1000;
+    expect(needsRenewal(session)).toBe(false);
+    expect(needsRenewal(session, Date.now() + 5 * hour)).toBe(false);
+    expect(needsRenewal(session, Date.now() + 7 * hour)).toBe(true);
+    const renewed = (await verifySession(await signSession({ ...session, iat: 1 } as SessionClaims)))!;
+    expect(renewed).toMatchObject(claims);
+    expect(needsRenewal(renewed)).toBe(false);
+  });
+
   test("the realtime token carries the RLS claims but is not a session", async () => {
     const session = { ...claims, role: "authenticated" } as SessionClaims;
     const token = await signRealtimeToken(session);
@@ -52,6 +64,10 @@ describe("csrf double-submit", () => {
     if (cookie !== null) h.set("cookie", `other=1; ncl_csrf=${cookie}; more=2`);
     return new Request("http://localhost/api/x", { method: "POST", headers: h });
   }
+
+  test("a cookie that can't be decoded is a wrong one, not a crash", () => {
+    expect(csrfOk(req("%E0%A4%A", "%E0%A4%A"))).toBe(false);
+  });
 
   test("header must match the cookie", () => {
     expect(csrfOk(req("abc", "abc"))).toBe(true);
@@ -133,5 +149,13 @@ describe("room codes", () => {
     expect(isValidRoomCode("abc234")).toBe(false);
     expect(isValidRoomCode("ABC23")).toBe(false);
     expect(isValidRoomCode("ABC0OI")).toBe(false);
+  });
+});
+
+describe("member colours", () => {
+  test("seven people in a room get seven colours", () => {
+    const taken: string[] = [];
+    for (let i = 0; i < 7; i++) taken.push(colorForFingerprint(newFingerprint(), taken));
+    expect(new Set(taken).size).toBe(7);
   });
 });

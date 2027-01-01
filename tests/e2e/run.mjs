@@ -2,7 +2,9 @@
 // room, walk the sections, add a question, use the timer, the checklist,
 // the flag check, voting, discussion, the dialogs and shortcuts, in both
 // themes and at phone width, checking for console errors, failed requests
-// and assets that forget the base path on the way.
+// and assets that forget the base path on the way. then a teammate joins, and
+// each has to see what the other does, also after a lost connection, a
+// sleeping database and an expired session. a stranger has to see nothing.
 //
 // build first (the mock url and the base path are baked in at build time):
 //
@@ -12,8 +14,9 @@
 //   node tests/e2e/run.mjs
 //
 // playwright isn't a dependency of this repo; point PLAYWRIGHT_MODULE at an
-// install of it (defaults to "playwright" on the resolution path). E2E_SHOTS
-// is where the screenshots go.
+// install of it (defaults to "playwright" on the resolution path). set
+// E2E_CHANNEL to chrome or msedge to use the browser that's installed instead
+// of playwright's own. E2E_SHOTS is where the screenshots go.
 
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
@@ -45,8 +48,9 @@ const ENV = {
   PORT: String(PORT),
 };
 
-// the realtime socket is refused by the mock on purpose
-const IGNORE = new RegExp(`realtime/v1|WebSocket|Realtime send|_rsc=|127\\.0\\.0\\.1:${MOCK_PORT}`);
+// the favicon is the site's, one level up, and isn't here on localhost. the
+// other one is prosemirror putting a cursor back between two list items.
+const IGNORE = /_rsc=|\/favicon\.ico|TextSelection endpoint/;
 
 let passed = 0;
 const failures = [];
@@ -120,10 +124,10 @@ async function waitForServer() {
 }
 
 async function main() {
-  const mock = createMock();
+  const mock = createMock({ secret: ENV.SUPABASE_JWT_SECRET });
   await mock.listen(MOCK_PORT);
 
-  const next = spawn(path.join(ROOT, "node_modules/.bin/next"), ["start", "-p", String(PORT)], {
+  const next = spawn(process.execPath, [path.join(ROOT, "node_modules/next/dist/bin/next"), "start", "-p", String(PORT)], {
     cwd: ROOT,
     env: ENV,
     stdio: ["ignore", "pipe", "pipe"],
@@ -132,7 +136,7 @@ async function main() {
   next.stdout.on("data", (d) => (serverOut += d));
   next.stderr.on("data", (d) => (serverOut += d));
 
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL });
   try {
     await waitForServer();
 
@@ -357,10 +361,30 @@ async function main() {
       assert(text === `${APP}?code=${code}`, `invite link: ${text}`);
     });
 
+    // ---- two people ----
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const p = await ctx.newPage();
+    const l = watch(p);
+    for (const one of [page, p]) one.setDefaultTimeout(10_000);
+    const card = (who, n = 0) => who.locator("article").nth(n);
+    const notes = (who) => card(who).locator(".ProseMirror").nth(1);
+    const eventually = async (what, msg, ms = 5000) => {
+      for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await what()) return;
+      throw new Error(msg);
+    };
+    const type = async (who, text) => {
+      await notes(who).click();
+      await sleep(200);
+      await who.keyboard.press("Control+End");
+      await who.keyboard.type(text);
+    };
+
+    await step("a room's address without a session leads to the join form with the code", async () => {
+      await p.goto(`${APP}/room/${code}`, { waitUntil: "networkidle" });
+      assert((await p.locator("#join-code").inputValue()) === code, "the code was lost");
+    });
+
     await step("a teammate joins with the code and sees both members", async () => {
-      const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-      const p = await ctx.newPage();
-      const l = watch(p);
       await p.goto(`${APP}?code=${code}`, { waitUntil: "networkidle" });
       assert((await p.locator("#join-code").inputValue()) === code, "invite link did not fill the code");
       await p.locator("#join-name").fill("teammate");
@@ -370,6 +394,178 @@ async function main() {
       await p.getByText("jaden").first().waitFor();
       await p.waitForLoadState("networkidle");
       clean(l, "teammate");
+      const colors = mock.tables.room_members.map((m) => m.color);
+      assert(new Set(colors).size === 2, `both have the same colour: ${colors}`);
+      await page.getByText("teammate").first().waitFor();
+    });
+
+    await step("questions, votes, points and claims reach the teammate at once", async () => {
+      await page.getByRole("button", { name: "Open Source Intelligence" }).click();
+      // it's solved and folded up. open it again for the rest of the run
+      await card(page).getByLabel("Status").selectOption("in_progress");
+      for (const who of [page, p]) await card(who).getByRole("button", { name: "Expand question" }).click();
+      await eventually(async () => (await card(p).getByLabel("Status").inputValue()) === "in_progress", "no new status");
+      await page.getByRole("button", { name: "Add medium question" }).click();
+      await eventually(async () => (await p.locator("article").count()) === 2, "no new question");
+      await p.getByRole("button", { name: "Delete question" }).nth(1).click();
+      await p.locator("dialog[open]").getByRole("button", { name: "Delete" }).click();
+      await eventually(async () => (await page.locator("article").count()) === 1, "a deleted question stayed");
+      await p.locator("dialog[open]").waitFor({ state: "detached" });
+
+      await card(p).getByLabel("Your answer").fill("SKY-WXYZ-9999");
+      await card(p).getByLabel("Your answer").press("Enter");
+      await card(page).getByText("SKY-WXYZ-9999").first().waitFor();
+      await card(p).getByRole("button", { name: "clear" }).click();
+      await eventually(async () => !/WXYZ/.test(await card(page).textContent()), "a cleared vote stayed");
+
+      await card(page).getByLabel("pts").fill("50");
+      await card(page).getByLabel("pts").blur();
+      await eventually(async () => (await card(p).getByLabel("pts").inputValue()) === "50", "points did not arrive");
+      await card(p).getByLabel("pts").focus();
+      await card(p).getByLabel("pts").blur();
+      assert(mock.tables.questions[0].points === 50, "leaving the field wrote something back");
+      await card(page).getByRole("button", { name: /^Claim it/ }).click();
+      await card(p).getByRole("button", { name: /Claimed by jaden/ }).waitFor();
+    });
+
+    await step("both can write in the same notes", async () => {
+      await type(page, " from jaden");
+      await eventually(async () => /from jaden/.test(await notes(p).textContent()), "nothing arrived at the teammate");
+      await type(p, " from teammate");
+      await eventually(async () => /from teammate/.test(await notes(page).textContent()), "nothing came back");
+    });
+
+    await step("a section a teammate deletes goes away, also for who is looking at it", async () => {
+      await page.getByRole("button", { name: "Add custom section" }).click();
+      await page.locator("#prompt-dialog-input").fill("Tools");
+      await page.keyboard.press("Enter");
+      await p.getByRole("button", { name: "Delete Tools" }).click();
+      await p.locator("dialog[open]").getByRole("button", { name: "Delete" }).click();
+      await eventually(
+        async () => /Open Source Intelligence/.test(await page.locator('[aria-current="true"]').textContent()),
+        "still on the deleted section"
+      );
+      await card(page).waitFor();
+    });
+
+    await step("live updates go on after the connection's first heartbeat", async () => {
+      await sleep(27_000);
+      await page.getByRole("button", { name: "Add hard question" }).click();
+      await eventually(async () => (await p.locator("article").count()) === 2, "no new question");
+      clean(log, "room with a teammate");
+      clean(l, "teammate");
+    });
+
+    await step("what happened while the connection was gone is there when it's back", async () => {
+      mock.realtime.setDown(true);
+      await page.getByRole("button", { name: "Add hard question" }).click();
+      await type(page, " offline");
+      await sleep(2000);
+      assert((await p.locator("article").count()) === 2, "the connection wasn't really gone");
+      mock.realtime.setDown(false);
+      await eventually(async () => (await p.locator("article").count()) === 3, "the question is missing", 15_000);
+      await eventually(async () => /offline/.test(await notes(p).textContent()), "the notes are missing", 15_000);
+      log.console.length = l.console.length = 0;
+    });
+
+    await step("notes say so while the database is asleep, and are saved once it's back", async () => {
+      mock.setAsleep(true);
+      await type(page, " asleep");
+      await card(page).getByText("Not saved yet").waitFor();
+      mock.setAsleep(false);
+      await eventually(async () => !(await card(page).getByText("Not saved yet").count()), "still not saved", 15_000);
+      await p.reload({ waitUntil: "networkidle" });
+      await eventually(async () => /asleep/.test(await notes(p).textContent()), "the text did not survive");
+      for (const list of [log, l]) list.console.length = list.bad.length = 0;
+    });
+
+    await step("a stranger gets nothing out of the room", async () => {
+      const question = mock.tables.questions[0].id;
+      const section = mock.tables.sections[0].id;
+      const submission = mock.tables.answer_submissions[0].id;
+      const calls = [
+        ["GET", `/api/questions?section_id=${section}`],
+        ["GET", `/api/questions/${question}/doc`],
+        ["PUT", `/api/questions/${question}/doc`, { state: "AAA=" }],
+        ["PATCH", `/api/questions/${question}`, { points: 1 }],
+        ["DELETE", `/api/questions/${question}`],
+        ["POST", "/api/questions", { section_id: section, difficulty: "easy" }],
+        ["GET", `/api/answers?question_id=${question}`],
+        ["PUT", "/api/answers", { question_id: question, value: "x", confidence: 50 }],
+        ["POST", "/api/answers/strike", { submission_id: submission }],
+        ["POST", "/api/answers/lock", { question_id: question, value: "x" }],
+        ["GET", `/api/discussion?question_id=${question}`],
+        ["POST", "/api/discussion", { question_id: question, body: "hi" }],
+        ["DELETE", `/api/sections/${section}`],
+      ];
+      const before = JSON.stringify([mock.tables.questions, mock.tables.answer_submissions, mock.tables.answer_strikes, mock.tables.sections.slice(0, 10)]);
+      const ask = async (c, method, url, data, csrf = true) => {
+        const token = (await c.cookies(APP)).find((k) => k.name === "ncl_csrf")?.value;
+        const res = await c.request.fetch(APP + url, { method, data, headers: csrf ? { "x-csrf-token": token } : {} });
+        // the chat answers every room, with its own messages only
+        if (res.ok() && url.includes("discussion?")) return (await res.json()).messages.length ? "messages" : 404;
+        assert(/no-store/.test(res.headers()["cache-control"] ?? ""), `${url} may be cached`);
+        return res.status();
+      };
+
+      const nobody = await browser.newContext();
+      await (await nobody.newPage()).goto(APP);
+      for (const [method, url, data] of calls) {
+        const status = await ask(nobody, method, url, data);
+        assert(status === 401, `${method} ${url} without a session: ${status}`);
+      }
+      const made = await ask(nobody, "POST", "/api/rooms/create", { display_name: "stranger" });
+      assert(made === 200, `no second room: ${made}`);
+      for (const [method, url, data] of calls) {
+        const status = await ask(nobody, method, url, data);
+        assert(status === 404, `${method} ${url} from another room: ${status}`);
+      }
+      for (const [method, url, data] of calls.filter((c) => c[0] !== "GET")) {
+        const status = await ask(ctx, method, url, data, false);
+        assert(status === 403, `${method} ${url} without the csrf header: ${status}`);
+      }
+      await nobody.close();
+      const after = JSON.stringify([mock.tables.questions, mock.tables.answer_submissions, mock.tables.answer_strikes, mock.tables.sections.slice(0, 10)]);
+      assert(before === after, "something was changed");
+    });
+
+    await step("two saves of the same notes at once keep both", async () => {
+      const q = mock.tables.questions[1].id;
+      const Y = require("yjs");
+      const update = (text) => {
+        const doc = new Y.Doc();
+        doc.getText("t").insert(0, text);
+        return Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64");
+      };
+      const token = (await ctx.cookies(APP)).find((k) => k.name === "ncl_csrf").value;
+      const put = (state) =>
+        ctx.request.put(`${APP}/api/questions/${q}/doc`, { data: { state }, headers: { "x-csrf-token": token } });
+      const all = await Promise.all(["one", "two", "three"].map((t) => put(update(t))));
+      assert(all.every((r) => r.ok()), `statuses ${all.map((r) => r.status())}`);
+      const doc = new Y.Doc();
+      const { state } = await (await ctx.request.get(`${APP}/api/questions/${q}/doc`)).json();
+      Y.applyUpdate(doc, Buffer.from(state, "base64"));
+      const text = doc.getText("t").toString();
+      assert(["one", "two", "three"].every((t) => text.includes(t)), `only ${text} is left`);
+    });
+
+    await step("a session in use is renewed, one that's gone is announced", async () => {
+      const { SignJWT, decodeJwt } = await import("jose");
+      const cookie = (await ctx.cookies(APP)).find((k) => k.name === "ncl_session");
+      const claims = decodeJwt(cookie.value);
+      const old = await new SignJWT({ ...claims, iat: claims.iat - 7 * 3600 })
+        .setProtectedHeader({ alg: "HS256" })
+        .sign(new TextEncoder().encode(ENV.SUPABASE_JWT_SECRET));
+      await ctx.addCookies([{ ...cookie, value: old }]);
+      await p.keyboard.press("Escape");
+      await p.getByRole("button", { name: "Cryptography" }).click(); // pings at once
+      await eventually(async () => {
+        const now = (await ctx.cookies(APP)).find((k) => k.name === "ncl_session");
+        return decodeJwt(now.value).iat >= claims.iat;
+      }, "not renewed");
+      await ctx.clearCookies({ name: "ncl_session" });
+      await p.getByRole("button", { name: "Open Source Intelligence" }).click();
+      await p.getByText("Your session has expired").waitFor();
       await ctx.close();
     });
 
@@ -378,7 +574,7 @@ async function main() {
       await page.waitForURL(`**${BASE_PATH}`);
       await page.getByRole("heading", { name: "Practice NCL as a team" }).waitFor();
       assert(!(await page.getByText("Back to room").count()), "still offered to go back after leaving");
-      assert(mock.tables.room_members.length === 1, "leaving did not drop the member row");
+      assert(!mock.tables.room_members.some((m) => m.display_name === "jaden"), "leaving did not drop the member row");
     });
 
     await context.close();

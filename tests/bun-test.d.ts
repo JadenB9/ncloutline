@@ -5,7 +5,9 @@ declare module "bun:test" {
   type Fn = () => void | Promise<void>;
 
   export function describe(name: string, fn: () => void): void;
-  export function test(name: string, fn: Fn): void;
+  export function test(name: string, fn: Fn, timeout?: number): void;
+  export function beforeAll(fn: Fn): void;
+  export function afterAll(fn: Fn): void;
   export function beforeEach(fn: Fn): void;
   export function afterEach(fn: Fn): void;
 
@@ -27,5 +29,20 @@ declare module "bun:test" {
 
   export const mock: {
     module(name: string, factory: () => unknown): void;
+  };
+}
+
+// the parts of the mock supabase the unit tests use
+declare module "*/mock-supabase.mjs" {
+  type Row = Record<string, unknown>;
+  export function createMock(opts?: { secret?: string }): {
+    tables: Record<string, Row[]>;
+    realtime: {
+      change(type: "INSERT" | "UPDATE" | "DELETE", table: string, row: Row): void;
+      setDown(down: boolean): void;
+      topics(): string[][];
+    };
+    listen(port: number): Promise<void>;
+    close(): Promise<void>;
   };
 }

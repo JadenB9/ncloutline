@@ -8,17 +8,17 @@ import { signSession, JWT_COOKIE, JWT_COOKIE_OPTIONS } from "@/lib/auth/jwt";
 import { colorForFingerprint, newFingerprint } from "@/lib/utils";
 import { rateLimit, getClientIp } from "@/lib/ratelimit";
 import { csrfOk } from "@/lib/auth/csrf";
-import { backendAsleep, dbUnreachable } from "@/lib/api/guard";
+import { backendAsleep, badNameResponse, dbUnreachable, DisplayName } from "@/lib/api/guard";
 
 export const runtime = "nodejs";
 
 const Body = z.object({
   room_code: z.string().trim().toUpperCase().length(6),
-  display_name: z.string().trim().min(1).max(32).regex(/^[^\p{C}]+$/u),
+  display_name: DisplayName,
   token: z.string().min(1).max(128).nullable().optional(),
 });
 
-const GENERIC_FAIL = "Invalid room code or token";
+const GENERIC_FAIL = "Invalid room code or password";
 const ACTIVE_WINDOW_MS = 2 * 60 * 1000;
 
 export async function POST(req: Request) {
@@ -26,6 +26,8 @@ export async function POST(req: Request) {
 
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success || !isValidRoomCode(parsed.data.room_code)) {
+    const badName = parsed.error && badNameResponse(parsed.error);
+    if (badName) return badName;
     return NextResponse.json({ error: GENERIC_FAIL }, { status: 400 });
   }
   const { room_code, display_name } = parsed.data;
@@ -67,17 +69,17 @@ export async function POST(req: Request) {
   // only count people seen recently (the room page pings every 15s) --
   // otherwise anyone who closed the tab and came back used up a seat for good.
   const activeSince = new Date(Date.now() - ACTIVE_WINDOW_MS).toISOString();
-  const { count: memberCount } = await supabase
+  const { data: active } = await supabase
     .from("room_members")
-    .select("id", { count: "exact", head: true })
+    .select("color")
     .eq("room_id", room.id)
     .gte("last_seen_at", activeSince);
-  if ((memberCount ?? 0) >= 7) {
+  if ((active?.length ?? 0) >= 7) {
     return NextResponse.json({ error: "Room is full (7 max)" }, { status: 409 });
   }
 
   const fingerprint = newFingerprint();
-  const color = colorForFingerprint(fingerprint);
+  const color = colorForFingerprint(fingerprint, active?.map((m) => m.color));
 
   const { error: insertErr } = await supabase.from("room_members").insert({
     room_id: room.id,

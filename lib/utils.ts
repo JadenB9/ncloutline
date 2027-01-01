@@ -6,11 +6,14 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-// deterministic color per fingerprint so the same user gets the same cursor color across sessions
-export function colorForFingerprint(fp: string) {
+// a colour picked by the fingerprint, or the next one nobody in the room has.
+// eight colours for at most seven people, so there's always one left.
+export function colorForFingerprint(fp: string, taken: string[] = []) {
   let h = 0;
   for (let i = 0; i < fp.length; i++) h = (h * 31 + fp.charCodeAt(i)) >>> 0;
-  return USER_COLORS[h % USER_COLORS.length]!;
+  const from = h % USER_COLORS.length;
+  const order = [...USER_COLORS.slice(from), ...USER_COLORS.slice(0, from)];
+  return order.find((c) => !taken.includes(c)) ?? order[0]!;
 }
 
 export function newFingerprint() {

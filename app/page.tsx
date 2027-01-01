@@ -22,7 +22,7 @@ export default function LandingPage() {
           </h1>
           <p className="mt-4 text-[15px] leading-relaxed text-text-secondary">
             Shared notes, answer voting, and live presence for up to seven
-            teammates. No accounts — create a room and share the code.
+            teammates. No accounts: create a room and share the code.
           </p>
         </div>
 
@@ -37,7 +37,7 @@ export default function LandingPage() {
           className="mt-8 max-w-lg text-center text-[13px] leading-relaxed text-text-dim animate-rise-in"
           style={{ animationDelay: "180ms" }}
         >
-          Covers all ten NCL categories —{" "}
+          Every room starts with the nine NCL categories and wireless:{" "}
           {NCL_CATEGORIES.map((c) => c.name).join(", ")}.
         </p>
       </section>

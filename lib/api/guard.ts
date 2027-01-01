@@ -28,6 +28,15 @@ export async function requireSession(req: Request, opts?: { requireCsrf?: boolea
   return { ok: true, session, token };
 }
 
+// no control or invisible characters, which could fake somebody else's name.
+// some joined emoji have one in the middle.
+export const DisplayName = z.string().trim().min(1).max(32).regex(/^[^\p{C}]+$/u);
+
+export function badNameResponse(error: z.ZodError) {
+  if (!error.issues.some((i) => i.path[0] === "display_name")) return null;
+  return bad("That name can't be used. Try letters, numbers or a simple emoji, up to 32.");
+}
+
 export function bad(msg: string, status = 400) {
   return NextResponse.json({ error: msg }, { status });
 }

@@ -30,13 +30,17 @@ const config: Config = {
         },
         accent: {
           cyan: v("--accent"),
-          "cyan-hover": v("--accent-hover"),
-          "cyan-active": v("--accent-active"),
           green: v("--green"),
-          "green-hover": v("--green-hover"),
-          "green-active": v("--green-active"),
           amber: v("--amber"),
           red: v("--red"),
+        },
+        fill: {
+          DEFAULT: v("--fill"),
+          hover: v("--fill-hover"),
+          active: v("--fill-active"),
+          green: v("--fill-green"),
+          "green-hover": v("--fill-green-hover"),
+          "green-active": v("--fill-green-active"),
         },
         diff: {
           easy: v("--green"),
@@ -90,6 +94,7 @@ const config: Config = {
     // the rest of j4den.com marks light mode. dark is the default and
     // carries no attribute.
     plugin(({ addVariant }) => {
+      addVariant("touch", "@media (pointer: coarse)");
       addVariant("light", ':root[data-theme="light"] &');
     }),
   ],

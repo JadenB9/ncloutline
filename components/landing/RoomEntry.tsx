@@ -14,7 +14,9 @@ import { ensureCsrf } from "@/lib/auth/csrf-client";
 type Mode = "join" | "create";
 
 function cleanCode(raw: string) {
-  return raw
+  // a pasted invite link works too
+  const fromLink = /(?:[?&]code=|\/room\/)([a-z0-9]{6})\b/i.exec(raw)?.[1];
+  return (fromLink ?? raw)
     .toUpperCase()
     .split("")
     .filter((c) => ROOM_CODE_ALPHABET.includes(c))
@@ -92,7 +94,6 @@ function CodeInput({
         autoCapitalize="characters"
         autoComplete="off"
         spellCheck={false}
-        maxLength={ROOM_CODE_LENGTH}
         aria-label="Room code"
         required
       />
@@ -345,7 +346,7 @@ export function RoomEntry() {
               autoComplete="new-password"
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              placeholder="Optional — leave blank for an open room"
+              placeholder="Optional, leave blank for an open room"
             />
           </div>
           {err && <p role="alert" className="text-[13px] text-accent-red">{err}</p>}

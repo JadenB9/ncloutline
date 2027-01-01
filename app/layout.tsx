@@ -24,7 +24,7 @@ const mono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "NCL Arena",
   description:
-    "Collaborative team workspace for practicing National Cyber League challenges — shared notes, team voting, live cursors.",
+    "Collaborative team workspace for practicing National Cyber League challenges: shared notes, team voting, live cursors.",
   robots: {
     index: false, // no public-facing content to index
   },
@@ -38,8 +38,8 @@ export const viewport: Viewport = {
 };
 
 // runs in <head> before anything paints, so someone who picked light never
-// sees a dark flash first. same key and attribute as the rest of j4den.com
-// (frontend/public/js/theme-attr.js): "light" saved, or nothing saved and a
+// sees a dark flash first. same key and attribute as the rest of j4den.com:
+// "light" saved, or nothing saved and a
 // device in light mode, means data-theme="light"; otherwise dark.
 const themeScript = `(function(){try{var s=localStorage.getItem('theme');if(s==='light'||(!s&&matchMedia('(prefers-color-scheme: light)').matches)){document.documentElement.setAttribute('data-theme','light')}}catch(e){}})()`;
 

@@ -11,6 +11,14 @@
   :root {
     color-scheme: dark;
 
+    /* filled buttons, in both themes: deep enough for the white text on them */
+    --fill: 60 110 218;
+    --fill-hover: 50 99 205;
+    --fill-active: 42 86 182;
+    --fill-green: 30 128 90;
+    --fill-green-hover: 25 114 79;
+    --fill-green-active: 21 99 68;
+
     --bg-deep: 12 13 17;
     --bg-base: 14 15 20;
     --bg-panel: 20 22 28;
@@ -19,14 +27,10 @@
     --border-strong: 52 57 69;
     --text-primary: 233 235 239;
     --text-secondary: 155 161 173;
-    --text-dim: 106 113 128;
+    --text-dim: 130 137 151;
 
     --accent: 91 141 239;
-    --accent-hover: 110 154 242;
-    --accent-active: 74 123 219;
     --green: 70 185 140;
-    --green-hover: 84 198 154;
-    --green-active: 58 165 123;
     --amber: 217 161 59;
     --red: 224 86 94;
 
@@ -57,21 +61,17 @@
     --border-strong: 191 197 209;
     --text-primary: 21 24 31;
     --text-secondary: 75 81 96;
-    --text-dim: 107 114 128;
+    --text-dim: 96 103 117;
 
-    --accent: 47 103 216;
-    --accent-hover: 38 90 196;
-    --accent-active: 30 77 173;
-    --green: 31 143 99;
-    --green-hover: 26 128 88;
-    --green-active: 22 112 77;
-    --amber: 154 101 0;
-    --red: 199 58 67;
+    --accent: 45 100 212;
+    --green: 24 120 82;
+    --amber: 143 93 0;
+    --red: 190 52 61;
 
     --shadow-hard: 0 1px 2px 0 rgba(20, 24, 40, 0.08);
     --shadow-soft: 0 1px 2px rgba(20, 24, 40, 0.06), 0 8px 24px -8px rgba(20, 24, 40, 0.16);
 
-    --user-mix: 48%;
+    --user-mix: 54%;
   }
 
   html, body {
@@ -81,7 +81,7 @@
   }
 
   body {
-    /* single quiet vignette instead of a texture — keeps surfaces flat and calm */
+    /* single quiet vignette instead of a texture, keeps surfaces flat and calm */
     background-image: radial-gradient(
       1200px 600px at 50% -10%,
       rgb(var(--accent) / 0.06),
@@ -100,6 +100,13 @@
   ::selection {
     background: rgb(var(--accent) / 0.3);
     color: rgb(var(--text-primary));
+  }
+
+  /* an iphone zooms the page in on a field with text smaller than this */
+  @media (pointer: coarse) {
+    input, select, .tiptap-editor .ProseMirror {
+      font-size: 16px !important;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -131,7 +138,7 @@
     border-color: rgb(var(--border-strong));
   }
 
-  /* status dot, 6px — not a pill badge */
+  /* status dot, 6px, not a pill badge */
   .status-dot {
     width: 6px;
     height: 6px;

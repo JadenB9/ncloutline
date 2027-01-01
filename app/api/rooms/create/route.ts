@@ -9,12 +9,12 @@ import { NCL_CATEGORIES } from "@/lib/constants";
 import { colorForFingerprint, newFingerprint } from "@/lib/utils";
 import { rateLimit, getClientIp } from "@/lib/ratelimit";
 import { csrfOk } from "@/lib/auth/csrf";
-import { backendAsleep, dbUnreachable } from "@/lib/api/guard";
+import { backendAsleep, badNameResponse, dbUnreachable, DisplayName } from "@/lib/api/guard";
 
 export const runtime = "nodejs";
 
 const Body = z.object({
-  display_name: z.string().trim().min(1).max(32).regex(/^[^\p{C}]+$/u),
+  display_name: DisplayName,
   token: z.string().min(1).max(128).nullable().optional(),
 });
 
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
 
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: "invalid body" }, { status: 400 });
+    return badNameResponse(parsed.error) ?? NextResponse.json({ error: "invalid body" }, { status: 400 });
   }
   const { display_name } = parsed.data;
   const token = parsed.data.token || null;

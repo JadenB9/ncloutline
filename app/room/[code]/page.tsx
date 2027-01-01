@@ -69,7 +69,7 @@ function RoomUnavailable({ code, message }: { code: string; message: string }) {
           <Link
             href={`/room/${code}`}
             prefetch={false}
-            className="flex-1 h-10 inline-flex items-center justify-center rounded-md bg-accent-cyan text-white text-sm font-medium hover:bg-accent-cyan-hover"
+            className="flex-1 h-10 inline-flex items-center justify-center rounded-md bg-fill text-white text-sm font-medium hover:bg-fill-hover"
           >
             Try again
           </Link>

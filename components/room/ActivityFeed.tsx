@@ -66,7 +66,7 @@ export function ActivityFeed() {
       </div>
       <ul className="space-y-1.5">
         {events.length === 0 && (
-          <li className="text-[11px] text-text-dim font-mono">waiting for events…</li>
+          <li className="text-[11px] text-text-dim font-mono">nothing yet</li>
         )}
         {events.map((e) => {
           const verb = VERB_LABEL[e.verb] ?? e.verb;
@@ -83,7 +83,7 @@ export function ActivityFeed() {
                     {e.actor_display_name ?? "system"}
                   </span>{" "}
                   <span className="text-text-primary">{verb}</span>
-                  {payloadText && <span className="text-text-dim"> — {payloadText}</span>}
+                  {payloadText && <span className="text-text-dim">: {payloadText}</span>}
                 </div>
                 <div className="text-text-dim text-[10px]">{relTime(e.created_at)}</div>
               </div>

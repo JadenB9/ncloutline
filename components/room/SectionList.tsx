@@ -64,7 +64,7 @@ export function SectionList({
           custom
         </span>
         <button
-          className="text-text-secondary hover:text-accent-cyan"
+          className="relative z-10 -m-1.5 p-1.5 touch:-m-3 touch:p-3 text-text-secondary hover:text-accent-cyan"
           onClick={onAdd}
           title="Add custom section"
           aria-label="Add custom section"
@@ -117,13 +117,13 @@ function SectionRow({
         onClick={onClick}
         aria-current={active ? "true" : undefined}
         className={cn(
-          "w-full text-left px-3 py-1.5 flex items-center gap-2 font-mono text-xs",
+          "w-full text-left px-3 py-1.5 touch:py-2.5 flex items-center gap-2 font-mono text-xs",
           active ? "bg-bg-elevated text-accent-cyan" : "text-text-primary hover:bg-bg-elevated",
-          onRemove && "pr-8"
+          onRemove && "pr-8 touch:pr-10"
         )}
       >
         <span className={cn("opacity-80", active && "opacity-100")}>{icon}</span>
-        <span className="truncate">{section.name}</span>
+        <span className="truncate" title={section.name}>{section.name}</span>
         {count && count.total > 0 && (
           <span
             className={cn("ml-auto tabular-nums text-[10px]", done ? "text-accent-green" : "text-text-dim")}
@@ -137,7 +137,7 @@ function SectionRow({
         <button
           type="button"
           onClick={onRemove}
-          className="absolute right-2 top-1/2 -translate-y-1/2 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 text-text-dim hover:text-accent-red"
+          className="absolute right-0.5 top-1/2 -translate-y-1/2 p-1.5 touch:p-2.5 touch:right-0 lg:[@media(hover:hover)]:opacity-0 group-hover:!opacity-100 focus:!opacity-100 text-text-dim hover:text-accent-red"
           aria-label={`Delete ${section.name}`}
         >
           <X size={12} />

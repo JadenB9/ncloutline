@@ -206,7 +206,7 @@ export function QuestionCard({
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="flex items-center gap-1 text-text-secondary hover:text-accent-cyan"
+          className="-m-1.5 p-1.5 touch:-m-2.5 touch:p-2.5 flex items-center gap-1 text-text-secondary hover:text-accent-cyan"
           aria-label={expanded ? "Collapse question" : "Expand question"}
           aria-expanded={expanded}
         >
@@ -240,12 +240,12 @@ export function QuestionCard({
           />
         </label>
         <QuestionTimer questionId={question.id} solved={question.status === "solved"} />
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex items-center">
           <ClaimButton claimed={Boolean(question.claimed_by)} by={claimer} me={me} onToggle={(c) => patchQuestion({ claim: c })} />
           <button
             type="button"
             onClick={() => setShowDiscuss((v) => !v)}
-            className="text-text-secondary hover:text-accent-cyan p-1"
+            className="text-text-secondary hover:text-accent-cyan p-1.5 touch:p-2.5"
             title="discussion"
             aria-label="Discussion"
             aria-expanded={showDiscuss}
@@ -255,7 +255,7 @@ export function QuestionCard({
           <button
             type="button"
             onClick={() => setConfirmDelete(true)}
-            className="text-text-secondary hover:text-accent-red p-1"
+            className="text-text-secondary hover:text-accent-red p-1.5 touch:p-2.5"
             title="delete"
             aria-label="Delete question"
           >
@@ -274,7 +274,7 @@ export function QuestionCard({
                 questionId={question.id}
                 field="prompt"
                 label="Prompt"
-                placeholder="what it asks, in your own words…"
+                placeholder="what it asks, in your own words"
                 user={user}
               />
             </div>
@@ -288,7 +288,7 @@ export function QuestionCard({
                 questionId={question.id}
                 field="notes"
                 label="Team notes"
-                placeholder="working notes, partial findings, useful commands…"
+                placeholder="findings, ideas, useful commands"
                 user={user}
                 emptyAction={template ? { label: `Insert ${template.title}`, html: template.html } : undefined}
                 showStatus
@@ -317,9 +317,9 @@ export function QuestionCard({
             <div className="px-3 py-2 border border-accent-green/50 bg-accent-green/5 flex items-center gap-3 font-mono text-xs">
               <Lock size={12} className="text-accent-green" />
               <span className="text-text-dim">locked:</span>
-              <span className="text-accent-green">{question.flag}</span>
+              <span className="min-w-0 break-words text-accent-green">{question.flag}</span>
               {question.solved_at && (
-                <span className="ml-auto text-[10px] text-text-dim">
+                <span className="ml-auto flex-none text-[10px] text-text-dim">
                   {relTime(question.solved_at)}
                 </span>
               )}
@@ -385,7 +385,7 @@ function QuestionTimer({ questionId, solved }: { questionId: string; solved: boo
       <button
         type="button"
         onClick={() => update(running ? pause(state) : start(state))}
-        className="p-1 text-text-secondary hover:text-accent-cyan"
+        className="p-1.5 touch:p-2.5 text-text-secondary hover:text-accent-cyan"
         aria-label={running ? "Pause timer" : "Start timer"}
         aria-pressed={running}
       >
@@ -403,7 +403,7 @@ function QuestionTimer({ questionId, solved }: { questionId: string; solved: boo
         <button
           type="button"
           onClick={() => update(STOPPED)}
-          className="p-1 text-text-dim hover:text-accent-red"
+          className="p-1.5 touch:p-2.5 text-text-dim hover:text-accent-red"
           aria-label="Reset timer"
         >
           <RotateCcw size={10} />
@@ -473,9 +473,9 @@ function AnswerSection({
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <Label>Team confidence</Label>
+        <Label className="flex-none">Team confidence</Label>
         {leader ? (
-          <span className="font-mono text-[11px] text-text-dim">
+          <span className="min-w-0 truncate font-mono text-[11px] text-text-dim">
             leader: <span style={{ color: confidenceColor(leader.team_confidence) }}>
               {leader.display_value}
             </span>
@@ -487,7 +487,7 @@ function AnswerSection({
           <Button
             size="sm"
             variant="green"
-            className="ml-auto"
+            className="ml-auto flex-none"
             onClick={() => onLock(topGroupValue)}
           >
             <Lock size={12} /> Lock as final
@@ -541,7 +541,7 @@ function AnswerSection({
                         <button
                           type="button"
                           onClick={() => onStrike(s.submission_id)}
-                          className="ml-auto text-text-dim hover:text-accent-red"
+                          className="ml-auto -my-1 p-1.5 touch:-my-2 touch:p-2.5 inline-flex items-center text-text-dim hover:text-accent-red"
                           title={strikeCount > 0 ? `${strikeCount} strike${strikeCount === 1 ? "" : "s"}` : "mark as wrong"}
                           aria-label={`Mark ${s.name}'s answer as wrong`}
                         >
@@ -567,7 +567,7 @@ function AnswerSection({
             <button
               type="button"
               onClick={() => onClearMine()}
-              className="ml-auto text-[10px] text-text-dim hover:text-accent-red flex items-center gap-1"
+              className="ml-auto -my-1 py-1.5 text-[10px] text-text-dim hover:text-accent-red flex items-center gap-1"
               title="clear your vote"
             >
               <X size={10} /> clear
@@ -612,6 +612,7 @@ function AnswerSection({
             confidence
           </span>
           <Slider
+            label="Confidence"
             value={[confidence]}
             min={0}
             max={100}
@@ -648,7 +649,7 @@ function StatusPicker({
       value={status}
       aria-label="Status"
       onChange={(e) => onChange(e.target.value as Question["status"])}
-      className="bg-transparent text-text-primary font-mono text-[11px] focus:outline-none"
+      className="bg-transparent text-text-primary font-mono text-[11px]"
     >
       {(["not_started", "in_progress", "solved"] as const).map((s) => (
         <option key={s} value={s} className="bg-bg-panel">
@@ -678,7 +679,7 @@ function ClaimButton({
     <button
       type="button"
       onClick={() => onToggle(!claimed)}
-      className={`p-1 inline-flex items-center gap-1 ${
+      className={`p-1.5 touch:p-2.5 inline-flex items-center gap-1 ${
         claimed ? "text-accent-cyan" : "text-text-secondary hover:text-accent-cyan"
       }`}
       title={label}
@@ -758,10 +759,10 @@ function Discussion({ questionId, csrfFetch }: { questionId: string; csrfFetch: 
         {messages.map((m) => (
           <li key={m.id} className="flex gap-2">
             <span className="status-dot mt-1.5 flex-none" style={{ background: m.color }} />
-            <div>
+            <div className="min-w-0">
               <span className="user-ink" style={userInk(m.color)}>{m.display_name}</span>{" "}
               <span className="text-text-dim text-[10px]">{relTime(m.created_at)}</span>
-              <div className="text-text-primary whitespace-pre-wrap">{m.body}</div>
+              <div className="text-text-primary whitespace-pre-wrap break-words">{m.body}</div>
             </div>
           </li>
         ))}
@@ -776,7 +777,7 @@ function Discussion({ questionId, csrfFetch }: { questionId: string; csrfFetch: 
               send();
             }
           }}
-          placeholder="type and hit enter…"
+          placeholder="type and hit enter"
           aria-label="Message"
           maxLength={2000}
         />

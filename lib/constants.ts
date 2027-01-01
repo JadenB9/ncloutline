@@ -37,7 +37,8 @@ export const DIFFICULTY_LABEL: Record<DifficultyTier, string> = {
   hard: "Hard",
 };
 
-// the ten NCL category buckets. keyed so we can detect them vs custom sections
+// the sections a new room starts with: the nine NCL categories, and wireless.
+// keyed so we can detect them vs custom sections
 // and so the UI can attach a line-art icon to each.
 export type NclCategory = {
   key: string;
@@ -52,7 +53,7 @@ export const NCL_CATEGORIES: NclCategory[] = [
     name: "Open Source Intelligence",
     icon: "Globe",
     blurb:
-      "Pull signals from public sources — social graphs, metadata, image geolocation, WHOIS, leaked records.",
+      "Pull signals from public sources: social graphs, metadata, image geolocation, WHOIS, leaked records.",
   },
   {
     key: "crypto",
@@ -73,14 +74,14 @@ export const NCL_CATEGORIES: NclCategory[] = [
     name: "Log Analysis",
     icon: "ScrollText",
     blurb:
-      "Apache/nginx access logs, auth logs, SIEM extracts — correlate timestamps, user agents, anomalies.",
+      "Apache/nginx access logs, auth logs, SIEM extracts. Correlate timestamps, user agents, anomalies.",
   },
   {
     key: "network",
     name: "Network Traffic Analysis",
     icon: "Network",
     blurb:
-      "PCAP forensics in Wireshark / tshark — follow streams, carve files, decode protocols, spot C2.",
+      "PCAP forensics in Wireshark / tshark: follow streams, carve files, decode protocols, spot C2.",
   },
   {
     key: "forensics",

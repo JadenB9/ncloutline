@@ -247,7 +247,7 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
           <button
             type="button"
             onClick={() => setNotice(null)}
-            className="text-text-secondary hover:text-text-primary"
+            className="-m-1 p-1 text-text-secondary hover:text-text-primary"
             aria-label="Dismiss"
           >
             <X size={14} />
@@ -276,6 +276,7 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
       <div className="flex-1 flex flex-col lg:grid lg:grid-cols-[240px_1fr_280px] min-h-0">
         <aside
           id="room-nav"
+          aria-label="Sections and people"
           className={`${navOpen ? "block" : "hidden"} lg:block border-b lg:border-b-0 lg:border-r border-border panel overflow-y-auto scroll-thin max-h-[70vh] lg:max-h-none`}
         >
           <SectionList
@@ -307,7 +308,8 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
           )}
         </main>
 
-        <aside className="border-t lg:border-t-0 lg:border-l border-border panel overflow-y-auto scroll-thin max-h-80 lg:max-h-none">
+        {/* scrolls by itself, so it has to be reachable with the keyboard */}
+        <aside tabIndex={0} aria-label="Activity" className="border-t lg:border-t-0 lg:border-l border-border panel overflow-y-auto scroll-thin max-h-80 lg:max-h-none">
           <ActivityFeed />
         </aside>
       </div>
@@ -362,7 +364,7 @@ function RoomHeader({
       <span className="hidden sm:inline text-text-dim">/</span>
       <button
         onClick={copy}
-        className="font-mono text-[13px] text-accent-cyan hover:underline decoration-dotted underline-offset-2"
+        className="py-1 touch:py-2.5 font-mono text-[13px] text-accent-cyan hover:underline decoration-dotted underline-offset-2"
         title="Copy invite link"
         aria-label={`Room ${roomCode}, copy invite link`}
       >
@@ -394,7 +396,7 @@ function RoomHeader({
         </span>
         <button
           onClick={onLogout}
-          className="text-text-secondary hover:text-accent-red text-[13px]"
+          className="py-1 touch:py-2.5 text-text-secondary hover:text-accent-red text-[13px]"
         >
           Leave
         </button>
