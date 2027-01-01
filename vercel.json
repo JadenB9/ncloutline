@@ -1,4 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "rm -rf node_modules && bun install --frozen-lockfile"
+  "installCommand": "rm -rf node_modules .next && bun install --frozen-lockfile",
+  "buildCommand": "bun run build || bun run build"
 }
