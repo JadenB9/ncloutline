@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireSession, bad } from "@/lib/api/guard";
+import { backendAsleep, bad, dbUnreachable, requireSession } from "@/lib/api/guard";
 import { getAdminSupabase } from "@/lib/supabase/server";
-import { DIFFICULTIES } from "@/lib/constants";
+import { DIFFICULTIES, MAX_QUESTIONS, QUESTION_COLUMNS } from "@/lib/constants";
 
 export const runtime = "nodejs";
 
@@ -21,16 +21,17 @@ export async function GET(req: Request) {
 
   const supabase = getAdminSupabase();
   // make sure the section belongs to the session's room
-  const { data: section } = await supabase
+  const { data: section, status } = await supabase
     .from("sections")
     .select("room_id")
     .eq("id", sectionId!)
     .maybeSingle();
+  if (dbUnreachable({ status })) return backendAsleep();
   if (!section || section.room_id !== auth.session.room_id) return bad("not found", 404);
 
   const { data: questions, error } = await supabase
     .from("questions")
-    .select("id, section_id, difficulty, prompt, notes, flag, points, status, order_index, updated_at, claimed_by, solved_at")
+    .select(QUESTION_COLUMNS)
     .eq("section_id", sectionId!)
     .order("difficulty", { ascending: true })
     .order("order_index", { ascending: true });
@@ -47,12 +48,19 @@ export async function POST(req: Request) {
   if (!parsed.success) return bad("invalid body");
 
   const supabase = getAdminSupabase();
-  const { data: section } = await supabase
+  const { data: section, status } = await supabase
     .from("sections")
     .select("room_id, name")
     .eq("id", parsed.data.section_id)
     .maybeSingle();
+  if (dbUnreachable({ status })) return backendAsleep();
   if (!section || section.room_id !== auth.session.room_id) return bad("not found", 404);
+
+  const { count } = await supabase
+    .from("questions")
+    .select("id, sections!inner(room_id)", { count: "exact", head: true })
+    .eq("sections.room_id", auth.session.room_id);
+  if ((count ?? 0) >= MAX_QUESTIONS) return bad(`a room holds ${MAX_QUESTIONS} questions`, 409);
 
   const { data: last } = await supabase
     .from("questions")
@@ -71,7 +79,7 @@ export async function POST(req: Request) {
       points: parsed.data.points ?? 0,
       order_index: (last?.order_index ?? -1) + 1,
     })
-    .select()
+    .select(QUESTION_COLUMNS)
     .single();
   if (error) return bad("insert failed", 500);
 

@@ -31,14 +31,12 @@ export async function POST(req: Request) {
     .eq("user_fingerprint", auth.session.fingerprint)
     .maybeSingle();
 
-  if (existing) {
-    await supabase.from("answer_strikes").delete().eq("id", existing.id);
-    return NextResponse.json({ struck: false });
-  } else {
-    await supabase.from("answer_strikes").insert({
-      submission_id: parsed.data.submission_id,
-      user_fingerprint: auth.session.fingerprint,
-    });
-    return NextResponse.json({ struck: true });
-  }
+  const { error } = existing
+    ? await supabase.from("answer_strikes").delete().eq("id", existing.id)
+    : await supabase.from("answer_strikes").insert({
+        submission_id: parsed.data.submission_id,
+        user_fingerprint: auth.session.fingerprint,
+      });
+  if (error) return bad("strike failed", 500);
+  return NextResponse.json({ struck: !existing });
 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession, bad } from "@/lib/api/guard";
 import { getAdminSupabase } from "@/lib/supabase/server";
+import { MAX_SECTIONS } from "@/lib/constants";
 
 export const runtime = "nodejs";
 
@@ -34,6 +35,12 @@ export async function POST(req: Request) {
   if (!parsed.success) return bad("invalid body");
 
   const supabase = getAdminSupabase();
+  const { count } = await supabase
+    .from("sections")
+    .select("id", { count: "exact", head: true })
+    .eq("room_id", auth.session.room_id);
+  if ((count ?? 0) >= MAX_SECTIONS) return bad(`a room holds ${MAX_SECTIONS} sections`, 409);
+
   const { data: last } = await supabase
     .from("sections")
     .select("order_index")

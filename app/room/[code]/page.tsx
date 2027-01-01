@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { JWT_COOKIE, signRealtimeToken, verifySession } from "@/lib/auth/jwt";
 import { getAdminSupabase } from "@/lib/supabase/server";
+import { isValidRoomCode } from "@/lib/room-code";
 import { RoomShell } from "@/components/room/RoomShell";
 import { dbUnreachable } from "@/lib/api/guard";
 import { BACKEND_ASLEEP_MSG } from "@/lib/constants";
@@ -14,11 +15,11 @@ export const dynamic = "force-dynamic";
 export default async function RoomPage({ params }: { params: Params }) {
   const code = (await params).code.toUpperCase();
   const token = (await cookies()).get(JWT_COOKIE)?.value;
-  if (!token) redirect("/");
-
-  const session = await verifySession(token);
+  const session = token ? await verifySession(token) : null;
+  // not in this room (yet). the address of a room is what people copy and send
+  // around, so the join form gets the code from it, like from an invite link.
   if (!session || session.room_code !== code) {
-    redirect("/");
+    redirect(isValidRoomCode(code) ? `/?code=${code}` : "/");
   }
 
   const supabase = getAdminSupabase();

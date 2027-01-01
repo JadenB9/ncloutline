@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import * as Y from "yjs";
-import { requireSession, bad } from "@/lib/api/guard";
+import { bad, findQuestion, requireSession } from "@/lib/api/guard";
 import { getAdminSupabase } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -14,9 +14,11 @@ export const runtime = "nodejs";
 
 const MAX_DOC_BYTES = 512 * 1024;
 
+const MAX_TRIES = 4;
+
 const Body = z.object({
-  // base64 of Y.encodeStateAsUpdate(doc)
-  state: z.string().min(1).max(Math.ceil((MAX_DOC_BYTES * 4) / 3) + 4),
+  // base64 of Y.encodeStateAsUpdate(doc), all of it or what's new
+  state: z.string().min(1),
 });
 
 // postgrest hands bytea back as a "\x..." hex string and accepts the same
@@ -35,28 +37,18 @@ function checkUpdate(u: Uint8Array) {
   return u;
 }
 
-async function loadDoc(id: string, roomId: string) {
-  if (!z.string().uuid().safeParse(id).success) return null;
-  const supabase = getAdminSupabase();
-  const { data } = await supabase
-    .from("questions")
-    .select("id, ydoc_state, sections!inner(room_id)")
-    .eq("id", id)
-    .maybeSingle();
-  const q = data as unknown as { id: string; ydoc_state: unknown; sections: { room_id: string } } | null;
-  if (!q || q.sections.room_id !== roomId) return null;
-  return q;
-}
+type StoredDoc = { ydoc_state: unknown; updated_at: string };
+const DOC_COLUMNS = "id, ydoc_state, updated_at";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const auth = await requireSession(req, { requireCsrf: false });
   if (!auth.ok) return auth.response;
 
-  const q = await loadDoc(id, auth.session.room_id);
-  if (!q) return bad("not found", 404);
+  const q = await findQuestion<StoredDoc>(id, auth.session.room_id, DOC_COLUMNS);
+  if (!q.ok) return q.response;
 
-  const state = fromBytea(q.ydoc_state);
+  const state = fromBytea(q.question.ydoc_state);
   return NextResponse.json({ state: state ? Buffer.from(state).toString("base64") : null });
 }
 
@@ -68,35 +60,41 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return bad("invalid body");
 
-  const q = await loadDoc(id, auth.session.room_id);
-  if (!q) return bad("not found", 404);
-
   const incoming = new Uint8Array(Buffer.from(parsed.data.state, "base64"));
   if (incoming.length > MAX_DOC_BYTES) return bad("document too large", 413);
-
-  // merge into what's stored rather than overwrite, so two people saving at
-  // the same moment can't wipe out each other's edits. if the stored bytes
-  // aren't a valid update (old y-supabase writes were), start over from ours.
-  let merged: Uint8Array;
   try {
     checkUpdate(incoming);
   } catch {
     return bad("invalid document");
   }
-  try {
-    const existing = fromBytea(q.ydoc_state);
-    merged = existing ? checkUpdate(Y.mergeUpdates([existing, incoming])) : incoming;
-  } catch {
-    merged = incoming;
-  }
-  if (merged.length > MAX_DOC_BYTES) return bad("document too large", 413);
 
+  // merge into what's stored rather than overwrite, and write only if nobody
+  // else did in between (updated_at moves with every write). otherwise two
+  // people saving at the same moment could wipe out each other's edits.
   const supabase = getAdminSupabase();
-  const { error } = await supabase
-    .from("questions")
-    .update({ ydoc_state: toBytea(merged) })
-    .eq("id", id);
-  if (error) return bad("save failed", 500);
+  for (let i = 0; i < MAX_TRIES; i++) {
+    const q = await findQuestion<StoredDoc>(id, auth.session.room_id, DOC_COLUMNS);
+    if (!q.ok) return q.response;
 
-  return NextResponse.json({ ok: true });
+    // if the stored bytes aren't a valid update (old y-supabase writes
+    // weren't), start over from ours
+    let merged: Uint8Array;
+    try {
+      const existing = fromBytea(q.question.ydoc_state);
+      merged = existing ? checkUpdate(Y.mergeUpdates([existing, incoming])) : incoming;
+    } catch {
+      merged = incoming;
+    }
+    if (merged.length > MAX_DOC_BYTES) return bad("document too large", 413);
+
+    const { data: written, error } = await supabase
+      .from("questions")
+      .update({ ydoc_state: toBytea(merged) })
+      .eq("id", id)
+      .eq("updated_at", q.question.updated_at)
+      .select("id");
+    if (error) return bad("save failed", 500);
+    if (written.length > 0) return NextResponse.json({ ok: true });
+  }
+  return bad("busy, try again", 503);
 }

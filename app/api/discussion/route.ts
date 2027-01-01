@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireSession, bad } from "@/lib/api/guard";
+import { bad, findQuestion, requireSession } from "@/lib/api/guard";
 import { getAdminSupabase } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -23,10 +23,12 @@ export async function GET(req: Request) {
     .select("id, user_fingerprint, display_name, color, body, created_at")
     .eq("question_id", questionId!)
     .eq("room_id", auth.session.room_id)
-    .order("created_at", { ascending: true })
+    // the last 200, and then oldest first. asking for them oldest first cut off
+    // everything new once a thread got longer than that.
+    .order("created_at", { ascending: false })
     .limit(200);
   if (error) return bad("fetch failed", 500);
-  return NextResponse.json({ messages: data ?? [] });
+  return NextResponse.json({ messages: (data ?? []).reverse() });
 }
 
 export async function POST(req: Request) {
@@ -37,14 +39,8 @@ export async function POST(req: Request) {
   if (!parsed.success) return bad("invalid body");
 
   const supabase = getAdminSupabase();
-  // scope check
-  const { data: q } = await supabase
-    .from("questions")
-    .select("id, sections!inner(room_id)")
-    .eq("id", parsed.data.question_id)
-    .maybeSingle();
-  const qScoped = q as unknown as { id: string; sections: { room_id: string } } | null;
-  if (!qScoped || qScoped.sections.room_id !== auth.session.room_id) return bad("not found", 404);
+  const q = await findQuestion(parsed.data.question_id, auth.session.room_id);
+  if (!q.ok) return q.response;
 
   const { data, error } = await supabase
     .from("discussion_messages")

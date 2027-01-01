@@ -2,7 +2,9 @@ import { cookies } from "next/headers";
 import { JWT_COOKIE, verifySession, type SessionClaims } from "@/lib/auth/jwt";
 import { csrfOk } from "@/lib/auth/csrf";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { BACKEND_ASLEEP_MSG } from "@/lib/constants";
+import { getAdminSupabase } from "@/lib/supabase/server";
 
 // returns the session or a 401 response. also enforces CSRF on writes.
 export async function requireSession(req: Request, opts?: { requireCsrf?: boolean }):
@@ -39,4 +41,24 @@ export function dbUnreachable(res: { status: number }) {
 
 export function backendAsleep() {
   return NextResponse.json({ error: BACKEND_ASLEEP_MSG, code: "backend_asleep" }, { status: 503 });
+}
+
+// a question of the caller's own room. a database that doesn't answer is not
+// "no such question": the editor would take that for a deleted one and stop
+// saving the notes.
+export async function findQuestion<T extends object = object>(id: unknown, roomId: string, columns = "id"):
+  Promise<{ ok: true; question: T } | { ok: false; response: Response }> {
+  const notFound = { ok: false as const, response: bad("not found", 404) };
+  if (!z.string().uuid().safeParse(id).success) return notFound;
+  const { data, error, status } = await getAdminSupabase()
+    .from("questions")
+    .select(`${columns}, sections!inner(room_id)`)
+    .eq("id", id as string)
+    .maybeSingle();
+  if (error) {
+    return { ok: false, response: dbUnreachable({ status }) ? backendAsleep() : bad("lookup failed", 500) };
+  }
+  const question = data as unknown as (T & { sections: { room_id: string } }) | null;
+  if (!question || question.sections.room_id !== roomId) return notFound;
+  return { ok: true, question };
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireSession, bad } from "@/lib/api/guard";
+import { bad, findQuestion, requireSession } from "@/lib/api/guard";
 import { getAdminSupabase } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -22,14 +22,8 @@ export async function GET(req: Request) {
   if (!QuestionId.safeParse(questionId).success) return bad("question_id required");
 
   const supabase = getAdminSupabase();
-  // scope check: does this question belong to our room?
-  const { data: q } = await supabase
-    .from("questions")
-    .select("id, sections!inner(room_id)")
-    .eq("id", questionId)
-    .maybeSingle();
-  const qScoped = q as unknown as { id: string; sections: { room_id: string } } | null;
-  if (!qScoped || qScoped.sections.room_id !== auth.session.room_id) return bad("not found", 404);
+  const q = await findQuestion(questionId, auth.session.room_id);
+  if (!q.ok) return q.response;
 
   const [subs, groups] = await Promise.all([
     supabase
@@ -72,13 +66,8 @@ export async function PUT(req: Request) {
   if (!parsed.success) return bad("invalid body");
 
   const supabase = getAdminSupabase();
-  const { data: q } = await supabase
-    .from("questions")
-    .select("id, sections!inner(room_id)")
-    .eq("id", parsed.data.question_id)
-    .maybeSingle();
-  const qScoped = q as unknown as { id: string; sections: { room_id: string } } | null;
-  if (!qScoped || qScoped.sections.room_id !== auth.session.room_id) return bad("not found", 404);
+  const q = await findQuestion(parsed.data.question_id, auth.session.room_id);
+  if (!q.ok) return q.response;
 
   const { data, error } = await supabase
     .from("answer_submissions")

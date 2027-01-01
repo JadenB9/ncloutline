@@ -55,6 +55,11 @@ export function middleware(req: NextRequest) {
     res.headers.set("Strict-Transport-Security", "max-age=31536000");
   }
 
+  // answers of the api are about one person in one room
+  if (req.nextUrl.pathname.startsWith("/api/")) {
+    res.headers.set("Cache-Control", "private, no-store");
+  }
+
   // seed the CSRF cookie if missing so client JS can echo it on writes
   const existing = req.cookies.get(CSRF_COOKIE);
   if (!existing) {

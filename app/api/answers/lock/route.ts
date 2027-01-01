@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireSession, bad } from "@/lib/api/guard";
+import { bad, findQuestion, requireSession } from "@/lib/api/guard";
 import { getAdminSupabase } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -20,13 +20,8 @@ export async function POST(req: Request) {
   if (!parsed.success) return bad("invalid body");
 
   const supabase = getAdminSupabase();
-  const { data: q } = await supabase
-    .from("questions")
-    .select("id, sections!inner(room_id)")
-    .eq("id", parsed.data.question_id)
-    .maybeSingle();
-  const qScoped = q as unknown as { id: string; sections: { room_id: string } } | null;
-  if (!qScoped || qScoped.sections.room_id !== auth.session.room_id) return bad("not found", 404);
+  const q = await findQuestion(parsed.data.question_id, auth.session.room_id);
+  if (!q.ok) return q.response;
 
   const { error } = await supabase
     .from("questions")

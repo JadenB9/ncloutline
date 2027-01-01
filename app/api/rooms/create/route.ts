@@ -76,9 +76,6 @@ export async function POST(req: Request) {
     order_index: i,
   }));
   const { error: sectionErr } = await supabase.from("sections").insert(sectionRows);
-  if (sectionErr) {
-    console.error("seed_sections_failed", sectionErr);
-  }
 
   // register the creator as a room member
   const { error: memberErr } = await supabase.from("room_members").insert({
@@ -87,8 +84,12 @@ export async function POST(req: Request) {
     display_name,
     color,
   });
-  if (memberErr) {
-    console.error("member_insert_failed", memberErr);
+  // a room without its sections, or without its first member, is no use to
+  // anyone: take it back and say so
+  if (sectionErr || memberErr) {
+    console.error("room_seed_failed", sectionErr ?? memberErr);
+    await supabase.from("rooms").delete().eq("id", roomId);
+    return NextResponse.json({ error: "could not create room" }, { status: 500 });
   }
 
   // activity entry so the right sidebar has something from the start
