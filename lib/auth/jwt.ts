@@ -22,10 +22,28 @@ export type SessionClaims = {
   // role is required for supabase auth.role() to not reject. 'authenticated'
   // is what the Supabase Auth service would normally stamp.
   role: "authenticated";
+  iat?: number;
 };
 
-export async function signSession(claims: Omit<SessionClaims, "role">) {
-  return new SignJWT({ ...claims, role: "authenticated" })
+const RENEW_AFTER = 60 * 60 * 6;
+
+// a game runs over a whole weekend, and a fixed 24 hours threw people out in
+// the middle of it (and back in as somebody new). the room page's heartbeat
+// swaps a session older than six hours for a fresh one, so 24 hours count from
+// when the room was last open.
+export function needsRenewal(session: SessionClaims, now = Date.now()) {
+  return now / 1000 - (session.iat ?? 0) > RENEW_AFTER;
+}
+
+export async function signSession(claims: Omit<SessionClaims, "role" | "iat">) {
+  return new SignJWT({
+    room_id: claims.room_id,
+    room_code: claims.room_code,
+    fingerprint: claims.fingerprint,
+    display_name: claims.display_name,
+    color: claims.color,
+    role: "authenticated",
+  })
     .setProtectedHeader({ alg: ALG })
     .setIssuedAt()
     .setExpirationTime("24h")

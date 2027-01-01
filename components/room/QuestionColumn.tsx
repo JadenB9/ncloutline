@@ -1,21 +1,21 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
-import { getBrowserSupabase } from "@/lib/supabase/client";
+import { useEffect, useRef, useState, useCallback } from "react";
+import { onBack, onRows } from "@/lib/live";
 import { DIFFICULTIES, DIFFICULTY_LABEL, DIFFICULTY_COLOR, type DifficultyTier, CATEGORY_BY_KEY } from "@/lib/constants";
 import { templateFor } from "@/lib/templates";
+import { clearTimer } from "@/lib/timer";
 import { Button } from "@/components/ui/button";
 import { QuestionCard } from "@/components/room/QuestionCard";
 import { Plus } from "lucide-react";
 import type { Section, Me, RoomFetch } from "@/components/room/RoomShell";
+import type { Member } from "@/components/room/PresenceList";
 import { apiPath } from "@/lib/api-path";
 
 export type Question = {
   id: string;
   section_id: string;
   difficulty: DifficultyTier;
-  prompt: string;
-  notes: string;
   flag: string;
   points: number;
   status: "not_started" | "in_progress" | "solved";
@@ -28,11 +28,13 @@ export type Question = {
 export function QuestionColumn({
   section,
   me,
+  members,
   csrfFetch,
   onChanged,
 }: {
   section: Section;
   me: Me;
+  members: Member[];
   csrfFetch: RoomFetch;
   // the shell keeps the solved/total counts; tell it after our own writes so
   // they move right away instead of on the realtime echo
@@ -42,14 +44,22 @@ export function QuestionColumn({
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setLoadFailed(false);
+  // the section on screen, so an answer for one left behind is thrown away
+  const current = useRef(section.id);
+  current.current = section.id;
+
+  const load = useCallback(async (quietly = false) => {
+    if (!quietly) {
+      setLoading(true);
+      setLoadFailed(false);
+    }
     const res = await fetch(apiPath(`/api/questions?section_id=${section.id}`)).catch(() => null);
-    if (res?.ok) {
-      const data = (await res.json()) as { questions: Question[] };
+    const data = res?.ok ? ((await res.json().catch(() => null)) as { questions: Question[] } | null) : null;
+    if (current.current !== section.id) return;
+    if (data) {
       setQuestions(data.questions);
-    } else {
+      setLoadFailed(false);
+    } else if (!quietly) {
       // don't pass a failed load off as "no questions yet"
       setLoadFailed(true);
     }
@@ -61,41 +71,24 @@ export function QuestionColumn({
   }, [load]);
 
   useEffect(() => {
-    const supabase = getBrowserSupabase();
-    const channel = supabase
-      .channel(`section:${section.id}:questions`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "questions",
-          filter: `section_id=eq.${section.id}`,
-        },
-        (payload) => {
-          setQuestions((prev) => {
-            if (payload.eventType === "INSERT") {
-              const row = payload.new as Question;
-              if (prev.some((q) => q.id === row.id)) return prev;
-              return [...prev, row];
-            }
-            if (payload.eventType === "DELETE") {
-              const oldRow = payload.old as { id: string };
-              return prev.filter((q) => q.id !== oldRow.id);
-            }
-            if (payload.eventType === "UPDATE") {
-              const row = payload.new as Question;
-              return prev.map((q) => (q.id === row.id ? { ...q, ...row } : q));
-            }
-            return prev;
-          });
-        }
-      )
-      .subscribe();
+    const offRows = onRows("questions", (change) => {
+      if (change.type === "DELETE") {
+        clearTimer(change.id);
+        return setQuestions((prev) => prev.filter((q) => q.id !== change.id));
+      }
+      const row = change.row as unknown as Question;
+      if (row.section_id !== section.id) return;
+      setQuestions((prev) => {
+        if (prev.some((q) => q.id === row.id)) return prev.map((q) => (q.id === row.id ? { ...q, ...row } : q));
+        return change.type === "INSERT" ? [...prev, row] : prev;
+      });
+    });
+    const offBack = onBack(() => load(true));
     return () => {
-      supabase.removeChannel(channel);
+      offRows();
+      offBack();
     };
-  }, [section.id]);
+  }, [section.id, load]);
 
   async function addQuestion(difficulty: DifficultyTier) {
     const res = await csrfFetch("/api/questions", {
@@ -136,7 +129,7 @@ export function QuestionColumn({
       {loadFailed && !loading ? (
         <div role="alert" className="panel p-4 flex items-center gap-3 text-[13px] text-text-secondary">
           <span className="flex-1">Couldn&apos;t load the questions for this section.</span>
-          <Button size="sm" variant="outline" onClick={load}>
+          <Button size="sm" variant="outline" onClick={() => load()}>
             Retry
           </Button>
         </div>
@@ -160,6 +153,7 @@ export function QuestionColumn({
                 questions={rows}
                 onAdd={() => addQuestion(d)}
                 me={me}
+                members={members}
                 csrfFetch={csrfFetch}
                 template={template}
                 onRemoved={removeQuestion}
@@ -178,6 +172,7 @@ function DifficultyGroup({
   questions,
   onAdd,
   me,
+  members,
   csrfFetch,
   template,
   onRemoved,
@@ -187,6 +182,7 @@ function DifficultyGroup({
   questions: Question[];
   onAdd: () => void;
   me: Me;
+  members: Member[];
   csrfFetch: RoomFetch;
   template: ReturnType<typeof templateFor>;
   onRemoved: (id: string) => void;
@@ -223,6 +219,7 @@ function DifficultyGroup({
               <QuestionCard
                 question={q}
                 me={me}
+                claimer={members.find((m) => m.id === q.claimed_by)}
                 csrfFetch={csrfFetch}
                 template={template}
                 onRemoved={() => onRemoved(q.id)}

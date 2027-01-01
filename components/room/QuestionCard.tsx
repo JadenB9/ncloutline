@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { getBrowserSupabase } from "@/lib/supabase/client";
+import { onBack, onRows } from "@/lib/live";
 import { STATUS_LABEL, STATUS_COLOR, DIFFICULTY_LABEL, confidenceColor } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,14 +11,18 @@ import { Slider } from "@/components/ui/slider";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { ConfidenceBar } from "@/components/room/ConfidenceBar";
 import { cn, relTime, userInk } from "@/lib/utils";
+import { useTick } from "@/lib/use-tick";
 import { checkFlagFormat } from "@/lib/flag-format";
-import { STOPPED, elapsed, formatElapsed, isRunning, loadTimer, pause, saveTimer, start, type TimerState } from "@/lib/timer";
+import {
+  STOPPED, clearTimer, elapsed, formatElapsed, isRunning, loadTimer, pause, saveTimer, start, type TimerState,
+} from "@/lib/timer";
 import type { NotesTemplate } from "@/lib/templates";
 import {
   MessageSquare, Lock, Trash2, Hand, X, ChevronDown, ChevronRight, Send, ShieldX, Play, Pause, RotateCcw,
 } from "lucide-react";
 import type { Question } from "@/components/room/QuestionColumn";
 import type { Me, RoomFetch } from "@/components/room/RoomShell";
+import type { Member } from "@/components/room/PresenceList";
 import { apiPath } from "@/lib/api-path";
 
 // tiptap + yjs only work client-side; dynamic import avoids SSR attempting to initialize
@@ -67,6 +71,7 @@ type DiscussionMsg = {
 export function QuestionCard({
   question,
   me,
+  claimer,
   csrfFetch,
   template,
   onRemoved,
@@ -74,6 +79,7 @@ export function QuestionCard({
 }: {
   question: Question;
   me: Me;
+  claimer?: Member;
   csrfFetch: RoomFetch;
   template?: NotesTemplate | null;
   onRemoved: () => void;
@@ -103,23 +109,31 @@ export function QuestionCard({
 
   useEffect(() => { loadAnswers(); }, [loadAnswers]);
 
-  // live-update when other users submit/change/strike
+  // live-update when other users submit/change/strike. a deleted row comes
+  // with nothing but its id, so that is looked up in what's on screen.
+  const shown = useRef({ submissions, strikes });
   useEffect(() => {
-    const supabase = getBrowserSupabase();
-    const channel = supabase
-      .channel(`q:${question.id}:answers`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "answer_submissions", filter: `question_id=eq.${question.id}` },
-        () => loadAnswers()
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "answer_strikes" },
-        () => loadAnswers()
-      )
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    shown.current = { submissions, strikes };
+  }, [submissions, strikes]);
+  useEffect(() => {
+    const offs = [
+      onRows("answer_submissions", (change) => {
+        const ours =
+          change.type === "DELETE"
+            ? shown.current.submissions.some((s) => s.id === change.id)
+            : change.row.question_id === question.id;
+        if (ours) loadAnswers();
+      }),
+      onRows("answer_strikes", (change) => {
+        const ours =
+          change.type === "DELETE"
+            ? shown.current.strikes.some((s) => s.id === change.id)
+            : shown.current.submissions.some((s) => s.id === change.row.submission_id);
+        if (ours) loadAnswers();
+      }),
+      onBack(loadAnswers),
+    ];
+    return () => offs.forEach((off) => off());
   }, [question.id, loadAnswers]);
 
   // each write reloads this card itself; realtime keeps everyone else in sync
@@ -167,9 +181,21 @@ export function QuestionCard({
   async function removeQuestion() {
     setConfirmDelete(false);
     const res = await csrfFetch(`/api/questions/${question.id}`, { method: "DELETE" });
-    if (res.ok) onRemoved();
+    if (!res.ok) return;
+    clearTimer(question.id);
+    onRemoved();
   }
 
+  // only a real change is worth telling everyone about. tabbing through the
+  // field used to write back what this card last showed, over a teammate's
+  // newer number.
+  function savePoints(field: HTMLInputElement) {
+    const points = Math.min(10000, Math.max(0, Math.round(Number(field.value) || 0)));
+    field.value = String(points);
+    if (points !== question.points) patchQuestion({ points });
+  }
+
+  const user = { name: me.display_name, color: me.color };
   const topGroup = groups.slice().sort((a, b) => b.team_confidence - a.team_confidence)[0];
   const canLock = topGroup && topGroup.team_confidence >= 75 && topGroup.display_value;
 
@@ -199,17 +225,23 @@ export function QuestionCard({
         <label className="flex items-center gap-1 text-text-dim ml-2">
           pts
           <input
+            // a new number from a teammate replaces the one shown
+            key={question.points}
             type="number"
+            inputMode="numeric"
             min={0}
             max={10000}
             defaultValue={question.points}
-            onBlur={(e) => patchQuestion({ points: Number(e.target.value) || 0 })}
+            onBlur={(e) => savePoints(e.target)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+            }}
             className="w-14 bg-bg-deep border border-border px-1.5 py-0.5 text-text-primary text-[11px] font-mono"
           />
         </label>
         <QuestionTimer questionId={question.id} solved={question.status === "solved"} />
         <div className="ml-auto flex items-center gap-1">
-          <ClaimButton question={question} me={me} onToggle={(c) => patchQuestion({ claim: c })} />
+          <ClaimButton claimed={Boolean(question.claimed_by)} by={claimer} me={me} onToggle={(c) => patchQuestion({ claim: c })} />
           <button
             type="button"
             onClick={() => setShowDiscuss((v) => !v)}
@@ -241,8 +273,9 @@ export function QuestionCard({
               <CollabEditor
                 questionId={question.id}
                 field="prompt"
-                placeholder="paste the challenge prompt here…"
-                user={{ name: me.display_name, color: me.color }}
+                label="Prompt"
+                placeholder="what it asks, in your own words…"
+                user={user}
               />
             </div>
           </div>
@@ -254,9 +287,11 @@ export function QuestionCard({
               <CollabEditor
                 questionId={question.id}
                 field="notes"
+                label="Team notes"
                 placeholder="working notes, partial findings, useful commands…"
-                user={{ name: me.display_name, color: me.color }}
+                user={user}
                 emptyAction={template ? { label: `Insert ${template.title}`, html: template.html } : undefined}
+                showStatus
               />
             </div>
           </div>
@@ -291,7 +326,7 @@ export function QuestionCard({
             </div>
           )}
 
-          {showDiscuss && <Discussion questionId={question.id} roomId={me.room_id} me={me} csrfFetch={csrfFetch} />}
+          {showDiscuss && <Discussion questionId={question.id} csrfFetch={csrfFetch} />}
         </div>
       )}
 
@@ -627,73 +662,71 @@ function StatusPicker({
 // ---------- claim ----------
 
 function ClaimButton({
-  question,
+  claimed,
+  by,
   me,
   onToggle,
 }: {
-  question: Question;
+  claimed: boolean;
+  by?: Member;
   me: Me;
   onToggle: (claim: boolean) => void;
 }) {
-  const claimed = Boolean(question.claimed_by);
-  // we don't have the member id on the client; assume claimed === claimed by someone.
-  // the PATCH route looks up the caller's member id, so we pass a boolean.
+  const who = !by ? "a teammate" : by.user_fingerprint === me.fingerprint ? "you" : by.display_name;
+  const label = claimed ? `Claimed by ${who}. Release it` : "Claim it (I'm working on it)";
   return (
     <button
       type="button"
       onClick={() => onToggle(!claimed)}
-      className={`p-1 ${
+      className={`p-1 inline-flex items-center gap-1 ${
         claimed ? "text-accent-cyan" : "text-text-secondary hover:text-accent-cyan"
       }`}
-      title={claimed ? "release claim" : "claim (I'm working on it)"}
-      aria-label={claimed ? "Release claim" : "Claim this question"}
-      aria-pressed={claimed}
+      title={label}
+      aria-label={label}
     >
       <Hand size={12} />
+      {claimed && <span className="truncate max-w-[7rem]">{who}</span>}
     </button>
   );
 }
 
 // ---------- discussion ----------
 
-function Discussion({
-  questionId,
-  roomId,
-  me,
-  csrfFetch,
-}: {
-  questionId: string;
-  roomId: string;
-  me: Me;
-  csrfFetch: RoomFetch;
-}) {
+function Discussion({ questionId, csrfFetch }: { questionId: string; csrfFetch: RoomFetch }) {
   const [messages, setMessages] = useState<DiscussionMsg[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [body, setBody] = useState("");
+  const list = useRef<HTMLUListElement>(null);
+  useTick();
 
   useEffect(() => {
+    let stopped = false;
     async function load() {
-      const res = await fetch(apiPath(`/api/discussion?question_id=${questionId}`));
-      if (res.ok) {
-        const data = (await res.json()) as { messages: DiscussionMsg[] };
-        setMessages(data.messages);
-      }
+      const res = await fetch(apiPath(`/api/discussion?question_id=${questionId}`)).catch(() => null);
+      const data = res?.ok ? ((await res.json().catch(() => null)) as { messages: DiscussionMsg[] } | null) : null;
+      if (stopped) return;
+      setLoadFailed(!data);
+      if (data) setMessages(data.messages);
     }
     load();
 
-    const supabase = getBrowserSupabase();
-    const channel = supabase
-      .channel(`q:${questionId}:chat`)
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "discussion_messages", filter: `question_id=eq.${questionId}` },
-        (payload) => {
-          const msg = payload.new as DiscussionMsg;
-          setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-        }
-      )
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    const offRows = onRows("discussion_messages", (change) => {
+      if (change.type !== "INSERT" || change.row.question_id !== questionId) return;
+      const msg = change.row as unknown as DiscussionMsg;
+      setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+    });
+    const offBack = onBack(load);
+    return () => {
+      stopped = true;
+      offRows();
+      offBack();
+    };
   }, [questionId]);
+
+  // the newest message is at the bottom of a box that only shows a few
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [messages.length]);
 
   async function send() {
     const text = body.trim();
@@ -716,9 +749,11 @@ function Discussion({
       <div className="font-mono text-[10px] uppercase tracking-wider text-text-dim mb-2">
         discussion
       </div>
-      <ul className="space-y-1 max-h-48 overflow-y-auto scroll-thin font-mono text-[12px]">
+      <ul ref={list} className="space-y-1 max-h-48 overflow-y-auto scroll-thin font-mono text-[12px]">
         {messages.length === 0 && (
-          <li className="text-[11px] text-text-dim">no messages yet — kick off the discussion</li>
+          <li className="text-[11px] text-text-dim">
+            {loadFailed ? "couldn't load the messages" : "no messages yet"}
+          </li>
         )}
         {messages.map((m) => (
           <li key={m.id} className="flex gap-2">

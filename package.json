@@ -15,7 +15,7 @@
     "@radix-ui/react-label": "^2.1.21",
     "@radix-ui/react-slider": "^1.7.1",
     "@radix-ui/react-slot": "^1.5.4",
-    "@supabase/ssr": "^0.5.2",
+    "@supabase/realtime-js": "^2.121.0",
     "@supabase/supabase-js": "^2.121.0",
     "@tiptap/extension-collaboration": "^2.27.3",
     "@tiptap/extension-collaboration-cursor": "^2.26.2",
@@ -35,7 +35,6 @@
     "tailwind-merge": "^2.6.2",
     "tailwindcss-animate": "^1.0.7",
     "y-protocols": "^1.0.7",
-    "y-supabase": "0.0.4-alpha",
     "yjs": "^13.6.33",
     "zod": "^4.6.7"
   },
@@ -52,7 +51,6 @@
   },
   "overrides": {
     "prosemirror-view": "^1.42.6",
-    "ws": "^8.20.1",
     "source-map-js": "^1.2.2",
     "postcss": "^8.5.30",
     "brace-expansion": "^5.0.12"

@@ -1,14 +1,14 @@
-// an in-memory stand-in for the slice of Supabase the api routes talk to:
-// PostgREST reads and writes on our tables, the check_rate_limit rpc and
-// the question_answer_groups view. the realtime socket is refused, so the
-// room runs in "writes work, nobody else is live" mode, which is what the
-// end-to-end run needs. no dependencies, plain node.
+// an in-memory stand-in for the slice of Supabase the app talks to: PostgREST
+// reads and writes on our tables, the check_rate_limit rpc, the
+// question_answer_groups view, and the realtime socket (mock-realtime.mjs).
 //
 //   node tests/e2e/mock-supabase.mjs            # listens on 54329
 //   MOCK_PORT=5555 node tests/e2e/mock-supabase.mjs
 
 import http from "node:http";
 import { randomUUID } from "node:crypto";
+import { pathToFileURL } from "node:url";
+import { createRealtime } from "./mock-realtime.mjs";
 
 const now = () => new Date().toISOString();
 
@@ -37,8 +37,9 @@ const PARENTS = {
   answer_submissions: { questions: ["question_id", "questions"] },
 };
 
-export function createMock() {
+export function createMock({ secret = "e2e-secret-long-enough-for-hs256" } = {}) {
   const tables = Object.fromEntries(Object.keys(DEFAULTS).map((t) => [t, []]));
+  let asleep = false;
 
   function reset() {
     for (const t of Object.keys(tables)) tables[t] = [];
@@ -213,8 +214,40 @@ export function createMock() {
     return send(res, status, rows, extra);
   }
 
+  // the room a row belongs to, for the select policies
+  function roomOf(table, row) {
+    if (table === "rooms") return row.id;
+    if (table === "questions") return tables.sections.find((s) => s.id === row.section_id)?.room_id;
+    if (table === "answer_strikes") return tables.answer_submissions.find((s) => s.id === row.submission_id)?.room_id;
+    return row.room_id;
+  }
+
+  // what hangs off a row goes with it, and each of those is a delete event too
+  const CASCADES = {
+    sections: [["questions", "section_id"]],
+    questions: [["answer_submissions", "question_id"], ["discussion_messages", "question_id"]],
+    answer_submissions: [["answer_strikes", "submission_id"]],
+  };
+  function drop(table, rows) {
+    const gone = new Set(rows);
+    tables[table] = tables[table].filter((r) => !gone.has(r));
+    for (const row of rows) realtime.change("DELETE", table, row);
+    const ids = new Set(rows.map((r) => r.id));
+    for (const [child, col] of CASCADES[table] ?? []) {
+      drop(child, tables[child].filter((r) => ids.has(r[col])));
+    }
+    if (table === "room_members") {
+      for (const q of tables.questions.filter((x) => ids.has(x.claimed_by))) {
+        q.claimed_by = null;
+        realtime.change("UPDATE", "questions", q);
+      }
+    }
+  }
+
   const server = http.createServer(async (req, res) => {
     try {
+      // what the gateway of a paused project answers
+      if (asleep) return send(res, 540, { message: "project paused" });
       const url = new URL(req.url, "http://mock");
       const prefer = req.headers.prefer ?? "";
 
@@ -273,9 +306,11 @@ export function createMock() {
           if (row) {
             Object.assign(row, item);
             finish(table, row);
+            realtime.change("UPDATE", table, row);
           } else {
             row = finish(table, { ...DEFAULTS[table](), ...item });
             tables[table].push(row);
+            realtime.change("INSERT", table, row);
           }
           written.push(row);
         }
@@ -292,6 +327,7 @@ export function createMock() {
         for (const r of rows) {
           Object.assign(r, patch);
           finish(table, r);
+          realtime.change("UPDATE", table, r);
         }
         if (!prefer.includes("return=representation")) {
           res.writeHead(204);
@@ -302,17 +338,7 @@ export function createMock() {
 
       if (req.method === "DELETE") {
         const rows = tables[table].filter((r) => matches(table, r, filters));
-        tables[table] = tables[table].filter((r) => !rows.includes(r));
-        // cascades the real schema has
-        if (table === "sections") {
-          const ids = new Set(rows.map((r) => r.id));
-          tables.questions = tables.questions.filter((q) => !ids.has(q.section_id));
-        }
-        if (table === "questions") {
-          const ids = new Set(rows.map((r) => r.id));
-          tables.answer_submissions = tables.answer_submissions.filter((s) => !ids.has(s.question_id));
-          tables.discussion_messages = tables.discussion_messages.filter((d) => !ids.has(d.question_id));
-        }
+        drop(table, rows);
         if (!prefer.includes("return=representation")) {
           res.writeHead(204);
           return res.end();
@@ -327,23 +353,27 @@ export function createMock() {
     }
   });
 
-  // the realtime socket: refuse it, the client backs off and the room keeps
-  // working through the api
-  server.on("upgrade", (_req, socket) => {
-    socket.destroy();
-  });
+  const realtime = createRealtime({ server, secret, roomOf });
 
   return {
     server,
     tables,
     reset,
+    realtime,
+    setAsleep(v) {
+      asleep = v;
+    },
     listen: (port) =>
       new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve(server.address().port))),
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    close: () => {
+      realtime.close();
+      server.closeAllConnections();
+      return new Promise((resolve) => server.close(() => resolve()));
+    },
   };
 }
 
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/^.*\//, ""))) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.MOCK_PORT || 54329);
   createMock().listen(port).then((p) => console.log(`mock supabase on http://127.0.0.1:${p}`));
 }

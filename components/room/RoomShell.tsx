@@ -1,14 +1,15 @@
 "use client";
 
-import { Fragment, useEffect, useState, useCallback, useRef } from "react";
+import { Fragment, useEffect, useLayoutEffect, useState, useCallback, useRef } from "react";
 import { Check, ChevronDown, Keyboard, Link2, Menu, X } from "lucide-react";
 import { SectionList } from "@/components/room/SectionList";
 import { QuestionColumn } from "@/components/room/QuestionColumn";
 import { ActivityFeed } from "@/components/room/ActivityFeed";
-import { PresenceList } from "@/components/room/PresenceList";
+import { PresenceList, type Member } from "@/components/room/PresenceList";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ConfirmDialog, Dialog, PromptDialog } from "@/components/ui/dialog";
-import { getBrowserSupabase, setSupabaseAuthToken } from "@/lib/supabase/client";
+import { setRoomToken } from "@/lib/supabase/client";
+import { connectRoom, onBack, onRows } from "@/lib/live";
 import { BACKEND_ASLEEP_MSG } from "@/lib/constants";
 import { apiPath, inviteLink } from "@/lib/api-path";
 import { csrfFetch } from "@/lib/auth/csrf-client";
@@ -33,12 +34,14 @@ export type Section = {
 
 export type RoomFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
+const SESSION_OVER = "Your session has expired. Leave and rejoin the room.";
+
 // turn a failed write into something worth showing the user
 async function describeFailure(res: Response) {
   if (res.status === 0) return "Network error. Your last change wasn't saved.";
   if (res.status >= 502 && res.status <= 504) return BACKEND_ASLEEP_MSG;
-  if (res.status === 401) return "Your session has expired. Leave and rejoin the room.";
-  if (res.status === 429) return "Slow down a little -- too many changes at once.";
+  if (res.status === 401) return SESSION_OVER;
+  if (res.status === 429) return "Too many changes at once. Wait a moment and try again.";
   const data = (await res.clone().json().catch(() => null)) as { error?: string } | null;
   return `Couldn't save that change${data?.error ? ` (${data.error})` : ""}.`;
 }
@@ -56,7 +59,7 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
   const [activeSectionId, setActiveSectionId] = useState<string | null>(
     initialSections[0]?.id ?? null
   );
-  const presenceTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [navOpen, setNavOpen] = useState(false);
   const [summary, setSummary] = useState<RoomSummary | null>(null);
@@ -73,49 +76,41 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
     return res;
   }, []);
 
-  // hand our JWT to supabase-js so realtime + postgrest run under RLS
-  useEffect(() => {
-    setSupabaseAuthToken(me.token);
+  // the realtime connection carries our room token, so RLS lets it see the
+  // room. a layout effect, because the components below subscribe in effects
+  // of their own and those run before an ordinary one up here.
+  useLayoutEffect(() => {
+    setRoomToken(me.token);
   }, [me.token]);
 
-  // subscribe to section add/remove for this room
-  useEffect(() => {
-    const supabase = getBrowserSupabase();
-    const channel = supabase
-      .channel(`room:${me.room_id}:sections`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "sections",
-          filter: `room_id=eq.${me.room_id}`,
-        },
-        (payload) => {
-          setSections((prev) => {
-            if (payload.eventType === "INSERT") {
-              const row = payload.new as Section;
-              if (prev.some((s) => s.id === row.id)) return prev;
-              return [...prev, row].sort((a, b) => a.order_index - b.order_index);
-            }
-            if (payload.eventType === "DELETE") {
-              const oldRow = payload.old as { id: string };
-              return prev.filter((s) => s.id !== oldRow.id);
-            }
-            if (payload.eventType === "UPDATE") {
-              const row = payload.new as Section;
-              return prev.map((s) => (s.id === row.id ? row : s));
-            }
-            return prev;
-          });
-        }
-      )
-      .subscribe();
+  useEffect(() => connectRoom(me.room_id), [me.room_id]);
 
+  // sections teammates add or remove
+  useEffect(() => {
+    const offRows = onRows("sections", (change) => {
+      if (change.type === "DELETE") return setSections((prev) => prev.filter((s) => s.id !== change.id));
+      const row = change.row as unknown as Section;
+      setSections((prev) =>
+        prev.some((s) => s.id === row.id)
+          ? prev.map((s) => (s.id === row.id ? row : s))
+          : [...prev, row].sort((a, b) => a.order_index - b.order_index)
+      );
+    });
+    const offBack = onBack(async () => {
+      const res = await fetch(apiPath("/api/sections")).catch(() => null);
+      if (res?.ok) setSections(((await res.json()) as { sections: Section[] }).sections);
+    });
     return () => {
-      supabase.removeChannel(channel);
+      offRows();
+      offBack();
     };
-  }, [me.room_id]);
+  }, []);
+
+  // the section someone is looking at can go away under them
+  const activeGone = activeSectionId !== null && !sections.some((s) => s.id === activeSectionId);
+  useEffect(() => {
+    if (activeGone) setActiveSectionId(sections[0]?.id ?? null);
+  }, [activeGone, sections]);
 
   // solved / total per section and the points tally in the header
   const loadSummary = useCallback(async () => {
@@ -131,35 +126,45 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
   // a question changing anywhere in the room (someone else solving one in a
   // section we're not looking at) moves the counts too
   useEffect(() => {
-    const supabase = getBrowserSupabase();
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const channel = supabase
-      .channel(`room:${me.room_id}:summary`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "questions" }, () => {
-        // a burst of edits becomes one reload
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(loadSummary, 400);
-      })
-      .subscribe();
+    // every save of the notes updates the row as well, and doesn't count
+    const counted = new Map<string, string>();
+    const offRows = onRows("questions", (change) => {
+      if (change.type === "DELETE") {
+        counted.delete(change.id);
+      } else {
+        const now = `${change.row.status} ${change.row.points}`;
+        if (counted.get(change.row.id) === now) return;
+        counted.set(change.row.id, now);
+      }
+      // a burst of edits becomes one reload
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(loadSummary, 400);
+    });
+    const offBack = onBack(loadSummary);
     return () => {
       if (timer) clearTimeout(timer);
-      supabase.removeChannel(channel);
+      offRows();
+      offBack();
     };
-  }, [me.room_id, loadSummary]);
+  }, [loadSummary]);
 
-  // presence heartbeat so the PresenceList has accurate last_seen_at
+  // presence heartbeat so the PresenceList has accurate last_seen_at. the
+  // answer brings a new token when the session was renewed.
   useEffect(() => {
-    const tick = () => {
-      csrfFetch("/api/presence", {
+    const tick = async () => {
+      const res = await csrfFetch("/api/presence", {
         method: "POST",
         body: JSON.stringify({ section_id: activeSectionId }),
-      }).catch(() => {});
+      }).catch(() => null);
+      if (res?.status === 401) setNotice(SESSION_OVER);
+      if (!res?.ok) return;
+      const data = (await res.json().catch(() => null)) as { token?: string } | null;
+      if (data?.token) setRoomToken(data.token);
     };
     tick();
-    presenceTimer.current = setInterval(tick, 15000);
-    return () => {
-      if (presenceTimer.current) clearInterval(presenceTimer.current);
-    };
+    const timer = setInterval(tick, 15000);
+    return () => clearInterval(timer);
   }, [activeSectionId]);
 
   // keyboard: j / k walk the sections, ? lists the shortcuts, Esc closes the
@@ -209,12 +214,7 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
     setRemoving(null);
     if (!section.is_custom) return;
     const res = await roomFetch(`/api/sections/${section.id}`, { method: "DELETE" });
-    if (res.ok) {
-      setSections((prev) => prev.filter((s) => s.id !== section.id));
-      if (activeSectionId === section.id) {
-        setActiveSectionId(sections.find((s) => s.id !== section.id)?.id ?? null);
-      }
-    }
+    if (res.ok) setSections((prev) => prev.filter((s) => s.id !== section.id));
   }
 
   async function logout() {
@@ -287,7 +287,7 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
             onRemove={(s) => setRemoving(s)}
           />
           <div className="border-t border-border mt-2">
-            <PresenceList roomId={me.room_id} me={me} />
+            <PresenceList me={me} members={members} onMembers={setMembers} />
           </div>
         </aside>
 
@@ -296,6 +296,7 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
             <QuestionColumn
               section={activeSection}
               me={me}
+              members={members}
               csrfFetch={roomFetch}
               onChanged={loadSummary}
             />
@@ -307,7 +308,7 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
         </main>
 
         <aside className="border-t lg:border-t-0 lg:border-l border-border panel overflow-y-auto scroll-thin max-h-80 lg:max-h-none">
-          <ActivityFeed roomId={me.room_id} />
+          <ActivityFeed />
         </aside>
       </div>
 

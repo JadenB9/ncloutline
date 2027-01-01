@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getBrowserSupabase } from "@/lib/supabase/client";
+import { onBack, onRows } from "@/lib/live";
 import { relTime, userInk } from "@/lib/utils";
+import { useTick } from "@/lib/use-tick";
 import { apiPath } from "@/lib/api-path";
 
 type Event = {
@@ -30,36 +31,33 @@ const VERB_LABEL: Record<string, string> = {
   locked_answer: "locked team answer",
 };
 
-export function ActivityFeed({ roomId }: { roomId: string }) {
+export function ActivityFeed() {
   const [events, setEvents] = useState<Event[]>([]);
+  useTick();
 
   useEffect(() => {
     let stopped = false;
     async function load() {
-      const res = await fetch(apiPath("/api/activity"));
-      if (!res.ok) return;
+      const res = await fetch(apiPath("/api/activity")).catch(() => null);
+      if (!res?.ok) return;
       const data = (await res.json()) as { events: Event[] };
       if (!stopped) setEvents(data.events);
     }
     load();
 
-    const supabase = getBrowserSupabase();
-    const channel = supabase
-      .channel(`room:${roomId}:activity`)
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "activity_events", filter: `room_id=eq.${roomId}` },
-        (payload) => {
-          setEvents((prev) => [payload.new as Event, ...prev].slice(0, 60));
-        }
-      )
-      .subscribe();
+    const offRows = onRows("activity_events", (change) => {
+      if (change.type !== "INSERT") return;
+      const event = change.row as unknown as Event;
+      setEvents((prev) => (prev.some((e) => e.id === event.id) ? prev : [event, ...prev].slice(0, 60)));
+    });
+    const offBack = onBack(load);
 
     return () => {
       stopped = true;
-      supabase.removeChannel(channel);
+      offRows();
+      offBack();
     };
-  }, [roomId]);
+  }, []);
 
   return (
     <div className="p-3">

@@ -3,7 +3,16 @@
 export const BACKEND_ASLEEP_MSG =
   "The NCL Arena database is asleep right now (free-tier projects pause when idle). Please try again later.";
 
-// unambiguous alphabet — no 0/O/1/I/L to avoid typos when dictating room codes
+// far more than a season needs. it keeps one room from filling the database.
+export const MAX_SECTIONS = 50;
+export const MAX_QUESTIONS = 400;
+
+// what the browser gets of a question. ydoc_state, the notes, can be half a
+// megabyte and has a route of its own.
+export const QUESTION_COLUMNS =
+  "id, section_id, difficulty, flag, points, status, order_index, updated_at, claimed_by, solved_at";
+
+// unambiguous alphabet: no 0/O or 1/I, to avoid typos when dictating room codes
 export const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const ROOM_CODE_LENGTH = 6;
 

@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { getBrowserSupabase } from "@/lib/supabase/client";
+import { useEffect } from "react";
+import { onBack, onRows } from "@/lib/live";
 import { relTime } from "@/lib/utils";
 import type { Me } from "@/components/room/RoomShell";
 import { apiPath } from "@/lib/api-path";
 
-type Member = {
+export type Member = {
+  id: string;
   user_fingerprint: string;
   display_name: string;
   color: string;
@@ -14,36 +15,48 @@ type Member = {
   last_seen_at: string | null;
 };
 
-export function PresenceList({ roomId, me }: { roomId: string; me: Me }) {
-  const [members, setMembers] = useState<Member[]>([]);
-
+export function PresenceList({
+  me,
+  members,
+  onMembers,
+}: {
+  me: Me;
+  members: Member[];
+  onMembers: (members: Member[]) => void;
+}) {
   useEffect(() => {
     let stopped = false;
     async function load() {
-      const res = await fetch(apiPath("/api/presence"));
-      if (!res.ok) return;
+      const res = await fetch(apiPath("/api/presence")).catch(() => null);
+      if (!res?.ok) return;
       const data = (await res.json()) as { members: Member[] };
-      if (!stopped) setMembers(data.members);
+      if (!stopped) onMembers(data.members);
     }
     load();
-    const id = setInterval(load, 10_000);
+    // who's online comes from here. nobody looks at it in a hidden tab.
+    const id = setInterval(() => {
+      if (!document.hidden) load();
+    }, 10_000);
+    const onVisible = () => {
+      if (!document.hidden) load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
 
-    const supabase = getBrowserSupabase();
-    const channel = supabase
-      .channel(`room:${roomId}:members`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "room_members", filter: `room_id=eq.${roomId}` },
-        () => { load(); }
-      )
-      .subscribe();
+    // someone joining or leaving shows at once. the heartbeats are updates of
+    // the same rows, four a minute from everyone, and can wait for the poll.
+    const offRows = onRows("room_members", (change) => {
+      if (change.type !== "UPDATE") load();
+    });
+    const offBack = onBack(load);
 
     return () => {
       stopped = true;
       clearInterval(id);
-      supabase.removeChannel(channel);
+      document.removeEventListener("visibilitychange", onVisible);
+      offRows();
+      offBack();
     };
-  }, [roomId]);
+  }, [onMembers]);
 
   return (
     <div className="py-2">
@@ -64,6 +77,7 @@ export function PresenceList({ roomId, me }: { roomId: string; me: Me }) {
               <span
                 className="status-dot"
                 style={{ background: online ? m.color : "var(--c-idle)" }}
+                role="img"
                 aria-label={online ? "online" : "idle"}
               />
               <span className={isMe ? "text-accent-cyan" : "text-text-primary"}>
