@@ -73,6 +73,8 @@ j4den.com runs on Cloudflare Pages, and the worker in the j4den repo (`frontend/
 
 That's it. Future iterations: push to `main` on the `ncloutline` repo → Vercel redeploys → j4den.com proxies through automatically, no j4den.com redeploy needed.
 
+`vercel.json` makes Vercel install into an empty folder. With the packages kept from an earlier build, every build failed once an update had changed them.
+
 ---
 
 ## How the features map to the code
