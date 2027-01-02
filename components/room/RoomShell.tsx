@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useLayoutEffect, useState, useCallback, useRef } from "react";
+import { Fragment, useEffect, useState, useCallback } from "react";
 import { Check, ChevronDown, Keyboard, Link2, Menu, X } from "lucide-react";
 import { SectionList } from "@/components/room/SectionList";
 import { QuestionColumn } from "@/components/room/QuestionColumn";
@@ -8,21 +8,16 @@ import { ActivityFeed } from "@/components/room/ActivityFeed";
 import { PresenceList, type Member } from "@/components/room/PresenceList";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ConfirmDialog, Dialog, PromptDialog } from "@/components/ui/dialog";
-import { setRoomToken } from "@/lib/supabase/client";
 import { connectRoom, onBack, onRows } from "@/lib/live";
-import { BACKEND_ASLEEP_MSG } from "@/lib/constants";
-import { apiPath, inviteLink } from "@/lib/api-path";
+import { UNREACHABLE_MSG } from "@/lib/constants";
+import { apiPath, HOME, inviteLink, send } from "@/lib/api-path";
 import { saveOpenDocs } from "@/lib/shared-doc";
-import { csrfFetch } from "@/lib/auth/csrf-client";
-import type { RoomSummary } from "@/lib/summary";
 
 export type Me = {
-  room_id: string;
   room_code: string;
   fingerprint: string;
   display_name: string;
   color: string;
-  token: string;
 };
 
 export type Section = {
@@ -33,15 +28,18 @@ export type Section = {
   order_index: number;
 };
 
+// how many questions, how many of them solved, and the points those are worth
+export type Count = { total: number; solved: number; solved_points: number };
+type RoomSummary = Count & { sections: Record<string, Count> };
+
 export type RoomFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-const RENEW_TOKEN_MS = 6 * 60 * 60 * 1000; // it's good for 24 hours
 const SESSION_OVER = "Your session has expired. Leave and rejoin the room.";
 
 // turn a failed write into something worth showing the user
 async function describeFailure(res: Response) {
   if (res.status === 0) return "Network error. Your last change wasn't saved.";
-  if (res.status >= 502 && res.status <= 504) return BACKEND_ASLEEP_MSG;
+  if (res.status >= 502 && res.status <= 504) return UNREACHABLE_MSG;
   if (res.status === 401) return SESSION_OVER;
   if (res.status === 429) return "Too many changes at once. Wait a moment and try again.";
   const data = (await res.clone().json().catch(() => null)) as { error?: string } | null;
@@ -73,21 +71,12 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
   // tells the user when something didn't save. a network failure comes back
   // as a status-0 Response so callers only ever have to check res.ok.
   const roomFetch = useCallback<RoomFetch>(async (url, init = {}) => {
-    const res = await csrfFetch(url, init).catch(() => Response.error());
+    const res = await send(url, init).catch(() => Response.error());
     if (!res.ok) setNotice(await describeFailure(res));
     return res;
   }, []);
 
-  const tokenSince = useRef(0);
-  // the realtime connection carries our room token, so RLS lets it see the
-  // room. a layout effect, because the components below subscribe in effects
-  // of their own and those run before an ordinary one up here.
-  useLayoutEffect(() => {
-    setRoomToken(me.token);
-    tokenSince.current = Date.now();
-  }, [me.token]);
-
-  useEffect(() => connectRoom(me.room_id), [me.room_id]);
+  useEffect(() => connectRoom(), []);
 
   // sections teammates add or remove
   useEffect(() => {
@@ -153,23 +142,15 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
     };
   }, [loadSummary]);
 
-  // presence heartbeat so the PresenceList has accurate last_seen_at. the
-  // answer brings a new token when the session was renewed. tabs share the
-  // session but not the token, so a tab whose own is getting old asks for one.
+  // presence heartbeat so the PresenceList has accurate last_seen_at. it also
+  // keeps the session going for as long as the room is open.
   useEffect(() => {
     const tick = async () => {
-      const renew = Date.now() - tokenSince.current > RENEW_TOKEN_MS;
-      const res = await csrfFetch("/api/presence", {
+      const res = await send("/api/presence", {
         method: "POST",
-        body: JSON.stringify({ section_id: activeSectionId, renew }),
+        body: JSON.stringify({ section_id: activeSectionId }),
       }).catch(() => null);
       if (res?.status === 401) setNotice(SESSION_OVER);
-      if (!res?.ok) return;
-      const data = (await res.json().catch(() => null)) as { token?: string } | null;
-      if (data?.token) {
-        setRoomToken(data.token);
-        tokenSince.current = Date.now();
-      }
     };
     tick();
     const timer = setInterval(tick, 15000);
@@ -214,7 +195,7 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
     });
     if (!res.ok) return;
     const data = (await res.json()) as { section: Section };
-    // add it ourselves rather than waiting on the realtime echo
+    // add it ourselves rather than waiting on the live feed
     setSections((prev) => (prev.some((s) => s.id === data.section.id) ? prev : [...prev, data.section]));
     setActiveSectionId(data.section.id);
   }
@@ -228,9 +209,8 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
 
   async function logout() {
     await saveOpenDocs();
-    await csrfFetch("/api/me", { method: "DELETE" }).catch(() => {});
-    // a plain "/" would leave the app for the j4den.com home page
-    window.location.href = apiPath("/");
+    await send("/api/me", { method: "DELETE" }).catch(() => {});
+    window.location.href = HOME;
   }
 
   function selectSection(id: string) {
@@ -308,7 +288,7 @@ export function RoomShell({ me, initialSections }: { me: Me; initialSections: Se
               section={activeSection}
               me={me}
               members={members}
-              csrfFetch={roomFetch}
+              roomFetch={roomFetch}
               onChanged={loadSummary}
             />
           ) : (

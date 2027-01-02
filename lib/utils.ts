@@ -1,26 +1,8 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { USER_COLORS } from "@/lib/constants";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
-}
-
-// a colour picked by the fingerprint, or the next one nobody in the room has.
-// eight colours for at most seven people, so there's always one left.
-export function colorForFingerprint(fp: string, taken: string[] = []) {
-  let h = 0;
-  for (let i = 0; i < fp.length; i++) h = (h * 31 + fp.charCodeAt(i)) >>> 0;
-  const from = h % USER_COLORS.length;
-  const order = [...USER_COLORS.slice(from), ...USER_COLORS.slice(0, from)];
-  return order.find((c) => !taken.includes(c)) ?? order[0]!;
-}
-
-export function newFingerprint() {
-  // 16 bytes of random expressed as a base36-ish string
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 // style for an element with the .user-ink class, which renders a member's

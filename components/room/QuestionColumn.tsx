@@ -29,15 +29,15 @@ export function QuestionColumn({
   section,
   me,
   members,
-  csrfFetch,
+  roomFetch,
   onChanged,
 }: {
   section: Section;
   me: Me;
   members: Member[];
-  csrfFetch: RoomFetch;
+  roomFetch: RoomFetch;
   // the shell keeps the solved/total counts; tell it after our own writes so
-  // they move right away instead of on the realtime echo
+  // they move right away instead of on the live feed
   onChanged?: () => void;
 }) {
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -91,7 +91,7 @@ export function QuestionColumn({
   }, [section.id, load]);
 
   async function addQuestion(difficulty: DifficultyTier) {
-    const res = await csrfFetch("/api/questions", {
+    const res = await roomFetch("/api/questions", {
       method: "POST",
       body: JSON.stringify({ section_id: section.id, difficulty, points: 0 }),
     });
@@ -101,7 +101,7 @@ export function QuestionColumn({
     onChanged?.();
   }
 
-  // merge our own edits in right away instead of waiting on the realtime echo
+  // merge our own edits in right away instead of waiting on the live feed
   function updateQuestion(id: string, patch: Partial<Question>) {
     setQuestions((prev) => prev.map((q) => (q.id === id ? { ...q, ...patch } : q)));
     onChanged?.();
@@ -154,7 +154,7 @@ export function QuestionColumn({
                 onAdd={() => addQuestion(d)}
                 me={me}
                 members={members}
-                csrfFetch={csrfFetch}
+                roomFetch={roomFetch}
                 template={template}
                 onRemoved={removeQuestion}
                 onUpdated={updateQuestion}
@@ -173,7 +173,7 @@ function DifficultyGroup({
   onAdd,
   me,
   members,
-  csrfFetch,
+  roomFetch,
   template,
   onRemoved,
   onUpdated,
@@ -183,7 +183,7 @@ function DifficultyGroup({
   onAdd: () => void;
   me: Me;
   members: Member[];
-  csrfFetch: RoomFetch;
+  roomFetch: RoomFetch;
   template: ReturnType<typeof templateFor>;
   onRemoved: (id: string) => void;
   onUpdated: (id: string, patch: Partial<Question>) => void;
@@ -220,7 +220,7 @@ function DifficultyGroup({
                 question={q}
                 me={me}
                 claimer={members.find((m) => m.id === q.claimed_by)}
-                csrfFetch={csrfFetch}
+                roomFetch={roomFetch}
                 template={template}
                 onRemoved={() => onRemoved(q.id)}
                 onUpdated={(patch) => onUpdated(q.id, patch)}

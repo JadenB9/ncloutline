@@ -5,18 +5,15 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
+    "start": "node scripts/serve.mjs",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },
   "dependencies": {
-    "@node-rs/argon2": "^2.2.2",
     "@radix-ui/react-label": "^2.1.21",
     "@radix-ui/react-slider": "^1.7.1",
     "@radix-ui/react-slot": "^1.5.4",
-    "@supabase/realtime-js": "^2.121.0",
-    "@supabase/supabase-js": "^2.121.0",
     "@tiptap/extension-collaboration": "^2.27.3",
     "@tiptap/extension-collaboration-cursor": "^2.26.2",
     "@tiptap/extension-placeholder": "^2.27.3",
@@ -25,18 +22,14 @@
     "@tiptap/starter-kit": "^2.27.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "jose": "^5.10.0",
     "lucide-react": "^0.577.0",
-    "nanoid": "^5.1.16",
     "next": "15.5.31",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "server-only": "^0.0.1",
     "tailwind-merge": "^2.6.2",
     "tailwindcss-animate": "^1.0.7",
     "y-protocols": "^1.0.7",
-    "yjs": "^13.6.33",
-    "zod": "^4.6.7"
+    "yjs": "^13.6.33"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",

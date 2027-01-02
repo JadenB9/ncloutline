@@ -5,9 +5,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { Section } from "@/components/room/RoomShell";
+import type { Count, Section } from "@/components/room/RoomShell";
 import { CATEGORY_BY_KEY } from "@/lib/constants";
-import type { SectionCount } from "@/lib/summary";
 
 // named imports instead of `import * as Icons`, which shipped every lucide
 // icon to the browser just to look up these ten by name
@@ -31,7 +30,7 @@ export function SectionList({
 }: {
   sections: Section[];
   activeId: string | null;
-  counts?: Record<string, SectionCount>;
+  counts?: Record<string, Count>;
   onSelect: (id: string) => void;
   onAdd: () => void;
   onRemove: (s: Section) => void;
@@ -104,7 +103,7 @@ function SectionRow({
 }: {
   section: Section;
   active: boolean;
-  count?: SectionCount;
+  count?: Count;
   onClick: () => void;
   icon: React.ReactNode;
   onRemove?: () => void;

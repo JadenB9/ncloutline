@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { HOME } from "@/lib/api-path";
 
 export default function NotFound() {
   return (
@@ -8,12 +8,12 @@ export default function NotFound() {
         <p className="text-sm leading-relaxed text-text-secondary">
           To get into a room, enter its code on the start page.
         </p>
-        <Link
-          href="/"
+        <a
+          href={HOME}
           className="h-10 inline-flex items-center justify-center rounded-md bg-fill px-4 text-white text-sm font-medium hover:bg-fill-hover"
         >
           Go to the start page
-        </Link>
+        </a>
       </div>
     </main>
   );

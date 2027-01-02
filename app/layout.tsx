@@ -22,7 +22,7 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "NCL Arena",
+  title: "NCL Arena, j4den.com", // the site would put that in by itself, and then react sees another title than its own
   description:
     "Collaborative team workspace for practicing National Cyber League challenges: shared notes, team voting, live cursors.",
   robots: {
@@ -53,6 +53,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       suppressHydrationWarning
     >
       <head>
+        {/* the page has two looks of its own, so the Dark Reader extension stays out */}
+        <meta name="darkreader-lock" />
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="antialiased">{children}</body>

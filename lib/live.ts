@@ -1,51 +1,59 @@
 "use client";
 
-import { getRealtime } from "@/lib/supabase/client";
+import { apiPath } from "@/lib/api-path";
 
-// what teammates change, as it happens. one channel for the whole room, and
-// the components pick out the tables they care about. it used to be a channel
-// per card and per panel, and a busy room ran into the limit of 100.
-//
-// nothing is filtered by column here: row level security already keeps a
-// member to their own room, and supabase can't match such a filter on a
-// delete, which carries only the id of the row that went away. with filters,
-// a question someone deleted stayed on everybody else's screen.
+// one socket to the room for everything that happens in it: the rows teammates
+// change, and what they type into the notes. the components pick out what they
+// care about.
 
-// the columns to send along, all of them when there's no list
-const TABLES = {
-  sections: undefined,
-  // everything but ydoc_state: that is the whole notes document, and it used
-  // to go to everyone in the room each time somebody stopped typing
-  questions: [
-    "id", "section_id", "difficulty", "flag", "points", "status", "order_index", "updated_at", "claimed_by", "solved_at",
-  ],
-  answer_submissions: undefined,
-  answer_strikes: undefined,
-  discussion_messages: undefined,
-  activity_events: undefined,
-  room_members: undefined,
-};
-
-export type LiveTable = keyof typeof TABLES;
+export type LiveTable =
+  | "sections"
+  | "questions"
+  | "answer_submissions"
+  | "answer_strikes"
+  | "discussion_messages"
+  | "activity_events"
+  | "room_members";
 
 export type RowChange =
   | { type: "INSERT" | "UPDATE"; row: Record<string, unknown> & { id: string } }
   | { type: "DELETE"; id: string };
 
-const listeners = new Map<LiveTable, Set<(change: RowChange) => void>>();
+export type DocEvent = "message" | "awareness" | "reload";
+
+// a connection can die without a word (a phone in a tunnel, a laptop that
+// slept). the server answers every ping, so a missing answer gives it away.
+const PING_MS = 25_000;
+const ANSWER_MS = 8_000;
+const RETRY_MS = [500, 1_000, 3_000, 8_000, 15_000];
+
+type Timer = ReturnType<typeof setTimeout>;
+
+let socket: WebSocket | null = null;
+let wanted = false;
+let up = false;
+let wasUp = false;
+let failures = 0;
+let retry: Timer | undefined;
+let pinging: Timer | undefined;
+let unanswered: Timer | undefined;
+
+const rowListeners = new Map<LiveTable, Set<(change: RowChange) => void>>();
+const docListeners = new Map<string, (event: DocEvent, data: string) => void>();
+const linkListeners = new Set<(up: boolean) => void>();
 const backListeners = new Set<() => void>();
 
 export function onRows(table: LiveTable, fn: (change: RowChange) => void) {
-  const set = listeners.get(table) ?? new Set();
-  listeners.set(table, set);
+  const set = rowListeners.get(table) ?? new Set();
+  rowListeners.set(table, set);
   set.add(fn);
   return () => {
     set.delete(fn);
   };
 }
 
-// the connection was gone for a while (a locked phone, a tunnel, a sleeping
-// laptop). nothing that happened in between is sent again, so load it anew.
+// the connection was gone for a while. nothing that happened in between is
+// sent again, so load it anew.
 export function onBack(fn: () => void) {
   backListeners.add(fn);
   return () => {
@@ -53,26 +61,96 @@ export function onBack(fn: () => void) {
   };
 }
 
-export function connectRoom(roomId: string) {
-  const realtime = getRealtime();
-  const channel = realtime.channel(`room:${roomId}:${Math.random().toString(36).slice(2)}`);
-  for (const table of Object.keys(TABLES) as LiveTable[]) {
-    const select = TABLES[table];
-    channel.on("postgres_changes", { event: "*", schema: "public", table, ...(select ? { select } : {}) }, (payload) => {
-      const change: RowChange =
-        payload.eventType === "DELETE"
-          ? { type: "DELETE", id: (payload.old as { id: string }).id }
-          : { type: payload.eventType, row: payload.new as { id: string } };
-      listeners.get(table)?.forEach((fn) => fn(change));
-    });
-  }
-  let joined = false;
-  channel.subscribe((status) => {
-    if (status !== "SUBSCRIBED") return;
-    if (joined) backListeners.forEach((fn) => fn());
-    joined = true;
-  });
+// every time the connection comes or goes, and right away when it's there
+export function onLink(fn: (up: boolean) => void) {
+  linkListeners.add(fn);
+  if (up) fn(true);
   return () => {
-    realtime.removeChannel(channel);
+    linkListeners.delete(fn);
+  };
+}
+
+// what the others send about the notes of one question
+export function onDoc(question: string, fn: (event: DocEvent, data: string) => void) {
+  docListeners.set(question, fn);
+  return () => {
+    if (docListeners.get(question) === fn) docListeners.delete(question);
+  };
+}
+
+export function sendDoc(question: string, event: DocEvent, data = "") {
+  if (up) socket?.send(JSON.stringify({ doc: question, event, data }));
+}
+
+function receive(text: string) {
+  const message = JSON.parse(text);
+  if (message.doc) docListeners.get(message.doc)?.(message.event, message.data);
+  else rowListeners.get(message.table)?.forEach((fn) => fn(message));
+}
+
+function open() {
+  clearTimeout(retry);
+  const ws = new WebSocket(new URL(apiPath("/api/live"), window.location.href.replace(/^http/, "ws")).href);
+  socket = ws;
+  ws.onopen = () => {
+    if (ws !== socket) return;
+    up = true;
+    failures = 0;
+    pinging = setInterval(ping, PING_MS);
+    linkListeners.forEach((fn) => fn(true));
+    if (wasUp) backListeners.forEach((fn) => fn());
+    wasUp = true;
+  };
+  ws.onmessage = ({ data }) => {
+    if (ws !== socket) return;
+    clearTimeout(unanswered);
+    unanswered = undefined;
+    if (data !== "pong") receive(data);
+  };
+  ws.onclose = () => {
+    if (ws === socket) lost();
+  };
+}
+
+function lost() {
+  const old = socket;
+  socket = null;
+  clearInterval(pinging);
+  clearTimeout(unanswered);
+  unanswered = undefined;
+  old?.close();
+  if (up) {
+    up = false;
+    linkListeners.forEach((fn) => fn(false));
+  }
+  // not everybody at the same moment when it was the server that went away
+  if (wanted) retry = setTimeout(open, RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]! * (0.5 + Math.random()));
+}
+
+function ping() {
+  if (!up || unanswered) return;
+  socket?.send("ping");
+  unanswered = setTimeout(lost, ANSWER_MS);
+}
+
+// back in front, or back on the network: don't wait for the next try
+function wake() {
+  if (document.hidden) return;
+  if (up) ping();
+  else if (!socket) open();
+}
+
+export function connectRoom() {
+  wanted = true;
+  wasUp = false;
+  open();
+  document.addEventListener("visibilitychange", wake);
+  window.addEventListener("online", wake);
+  return () => {
+    wanted = false;
+    clearTimeout(retry);
+    document.removeEventListener("visibilitychange", wake);
+    window.removeEventListener("online", wake);
+    lost();
   };
 }

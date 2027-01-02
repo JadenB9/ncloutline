@@ -4,13 +4,12 @@ import * as Y from "yjs";
 import {
   Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates,
 } from "y-protocols/awareness";
-import { getRealtime } from "@/lib/supabase/client";
-import { apiPath } from "@/lib/api-path";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { apiPath, send } from "@/lib/api-path";
+import { onDoc, onLink, sendDoc, type DocEvent } from "@/lib/live";
 
 // the prompt and the notes of one question: a Y.Doc that is loaded and saved
 // through /api/questions/[id]/doc, while live edits and cursors go straight to
-// the teammates' browsers over a supabase broadcast channel. those messages
+// the teammates' browsers over the room's socket. those messages
 // are fire and forget, so whoever missed some catches up from the saved copy.
 
 const SAVE_AFTER_MS = 1500;
@@ -19,9 +18,9 @@ const CATCH_UP_AFTER_MS = 30_000;
 const MISSED_ONE_MS = 3_000;
 const CLOSE_AFTER_MS = 20_000;
 const RETRY_MS = [3_000, 10_000, 30_000];
-// the broadcast is json with one number per byte, and supabase drops messages
-// over 256 KB. a bigger edit is saved first and the others are told to load it.
-const MAX_BROADCAST_BYTES = 50_000;
+// the room drops messages over 160 KB. a bigger edit is saved first and the
+// others are told to load it.
+const MAX_BROADCAST_BYTES = 100_000;
 // browsers refuse a request that outlives its page when the body is over 64 KB
 const MAX_KEEPALIVE_CHARS = 60_000;
 
@@ -45,15 +44,10 @@ function fromBase64(b64: string) {
   return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 }
 
-// channels on their way out. asking for the same one again too soon would
-// hand back the one that is closing.
-const leaving = new Map<string, Promise<unknown>>();
-
 export class SharedDoc {
   readonly doc = new Y.Doc();
   readonly awareness = new Awareness(this.doc);
-  private channel: ReturnType<ReturnType<typeof getRealtime>["channel"]> | null = null;
-  private joined = false;
+  private offs: Array<() => void> = [];
   private status: DocStatus = { loaded: null, problem: null };
   private listeners = new Set<() => void>();
   private users = 0;
@@ -68,7 +62,6 @@ export class SharedDoc {
   private tellOthers = false; // an edit was too big to broadcast
   private savedVector: Uint8Array | null = null;
   private gone = false; // the question was deleted
-  private closed = false;
 
   constructor(readonly id: string) {
     this.doc.on("update", this.onDocUpdate);
@@ -98,50 +91,40 @@ export class SharedDoc {
   // ---- live edits ----
 
   private join() {
-    if (this.closed) return;
-    const last = leaving.get(this.id);
-    if (last) {
-      last.finally(() => this.join());
+    let before = false;
+    this.offs = [
+      onDoc(this.id, this.receive),
+      onLink((up) => {
+        if (!up) {
+          const others = [...this.awareness.getStates().keys()].filter((c) => c !== this.doc.clientID);
+          removeAwarenessStates(this.awareness, others, this);
+          return;
+        }
+        this.sendCursor();
+        // back after a break: fetch what the others did and send what we did
+        if (before) {
+          this.load();
+          this.catchUp();
+        }
+        before = true;
+      }),
+    ];
+  }
+
+  private broadcast(event: DocEvent, bytes?: Uint8Array) {
+    sendDoc(this.id, event, bytes && toBase64(bytes));
+  }
+
+  private receive = (event: DocEvent, data: string) => {
+    if (event === "reload") {
+      this.load();
       return;
     }
-    this.channel = getRealtime()
-      .channel(`q:${this.id}`)
-      .on("broadcast", { event: "message" }, ({ payload }) => this.apply(payload))
-      .on("broadcast", { event: "reload" }, () => this.load())
-      .on("broadcast", { event: "awareness" }, ({ payload }) => {
-        try {
-          applyAwarenessUpdate(this.awareness, Uint8Array.from(payload as number[]), this);
-        } catch {
-          // not an awareness update
-        }
-      });
-    let before = false;
-    this.channel.subscribe((status) => {
-      this.joined = status === "SUBSCRIBED";
-      if (!this.joined) {
-        const others = [...this.awareness.getStates().keys()].filter((c) => c !== this.doc.clientID);
-        removeAwarenessStates(this.awareness, others, this);
-        return;
-      }
-      this.sendCursor();
-      // back after a break: fetch what the others did and send what we did
-      if (before) {
-        this.load();
-        this.catchUp();
-      }
-      before = true;
-    });
-  }
-
-  private broadcast(event: string, payload: number[]) {
-    if (this.joined) this.channel?.send({ type: "broadcast", event, payload }).catch(() => {});
-  }
-
-  private apply(payload: unknown) {
     try {
-      Y.applyUpdate(this.doc, Uint8Array.from(payload as number[]), this);
+      if (event === "awareness") applyAwarenessUpdate(this.awareness, fromBase64(data), this);
+      else Y.applyUpdate(this.doc, fromBase64(data), this);
     } catch {
-      // not a yjs update
+      // not an update
     }
     // built on an edit that never got here: by now it's in the saved copy
     if (this.doc.store.pendingStructs || this.doc.store.pendingDs) {
@@ -150,11 +133,11 @@ export class SharedDoc {
         this.load();
       }, MISSED_ONE_MS);
     }
-  }
+  };
 
   private onDocUpdate = (update: Uint8Array, origin: unknown) => {
     if (origin === this) return;
-    if (update.length <= MAX_BROADCAST_BYTES) this.broadcast("message", Array.from(update));
+    if (update.length <= MAX_BROADCAST_BYTES) this.broadcast("message", update);
     else this.tellOthers = true;
     if (!this.dirty) this.dirtySince = Date.now();
     this.dirty = true;
@@ -170,7 +153,7 @@ export class SharedDoc {
 
   private sendCursor() {
     if (!this.awareness.meta.has(this.doc.clientID)) return;
-    this.broadcast("awareness", Array.from(encodeAwarenessUpdate(this.awareness, [this.doc.clientID])));
+    this.broadcast("awareness", encodeAwarenessUpdate(this.awareness, [this.doc.clientID]));
   }
 
   // once things have settled, one full copy in case a message got lost
@@ -183,9 +166,9 @@ export class SharedDoc {
 
   private catchUp() {
     const all = Y.encodeStateAsUpdate(this.doc);
-    if (all.length <= MAX_BROADCAST_BYTES) this.broadcast("message", Array.from(all));
+    if (all.length <= MAX_BROADCAST_BYTES) this.broadcast("message", all);
     else if (this.dirty || this.saving) this.tellOthers = true;
-    else this.broadcast("reload", []);
+    else this.broadcast("reload");
   }
 
   // ---- load and save ----
@@ -229,7 +212,7 @@ export class SharedDoc {
       this.setStatus({ problem: null });
       if (this.tellOthers) {
         this.tellOthers = false;
-        this.broadcast("reload", []);
+        this.broadcast("reload");
       }
       if (this.dirty) this.scheduleSave(SAVE_AFTER_MS);
       return;
@@ -255,7 +238,7 @@ export class SharedDoc {
   }
 
   private put(update: Uint8Array, keepalive = false) {
-    return csrfFetch(`/api/questions/${this.id}/doc`, {
+    return send(`/api/questions/${this.id}/doc`, {
       method: "PUT",
       body: JSON.stringify({ state: toBase64(update) }),
       keepalive,
@@ -303,8 +286,8 @@ export class SharedDoc {
     this.closeTimer = null;
   }
 
-  // a section someone left closes its documents after a moment, which gives
-  // the channel back. one with unsaved edits stays until they are in.
+  // a section someone left closes its documents after a moment. one with
+  // unsaved edits stays until they are in.
   release() {
     this.users -= 1;
     if (this.users > 0) return;
@@ -316,17 +299,10 @@ export class SharedDoc {
     await this.save();
     if (this.users > 0) return;
     if ((this.dirty || this.saving) && !this.gone) return this.touch();
-    this.closed = true;
     docs.delete(this.id);
     for (const t of [this.saveTimer, this.catchUpTimer, this.missedTimer, this.closeTimer]) if (t) clearTimeout(t);
     removeAwarenessStates(this.awareness, [this.doc.clientID], "closed");
-    if (this.channel) {
-      const done = getRealtime()
-        .removeChannel(this.channel)
-        .catch(() => {})
-        .finally(() => leaving.delete(this.id));
-      leaving.set(this.id, done);
-    }
+    this.offs.forEach((off) => off());
     this.awareness.destroy();
     this.doc.destroy();
   }

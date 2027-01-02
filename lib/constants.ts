@@ -1,32 +1,13 @@
-// shown whenever supabase can't be reached. the free-tier project auto-pauses
-// after a week of no traffic, which is the usual reason.
-export const BACKEND_ASLEEP_MSG =
-  "The NCL Arena database is asleep right now (free-tier projects pause when idle). Please try again later.";
-
-// far more than a season needs. it keeps one room from filling the database.
-export const MAX_SECTIONS = 50;
-export const MAX_QUESTIONS = 400;
-
-// what the browser gets of a question. ydoc_state, the notes, can be half a
-// megabyte and has a route of its own.
-export const QUESTION_COLUMNS =
-  "id, section_id, difficulty, flag, points, status, order_index, updated_at, claimed_by, solved_at";
+// shown whenever the server that keeps the rooms doesn't answer
+export const UNREACHABLE_MSG = "NCL Arena can't reach its server right now. Please try again in a moment.";
 
 // unambiguous alphabet: no 0/O or 1/I, to avoid typos when dictating room codes
 export const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const ROOM_CODE_LENGTH = 6;
 
-// user cursor colors. picked to contrast well against the dark UI.
-export const USER_COLORS = [
-  "#00E5FF", // cyan
-  "#00FF88", // green
-  "#FFB800", // amber
-  "#FF3355", // red
-  "#B388FF", // lavender (dim, used sparingly)
-  "#FF7A45", // orange
-  "#7DFFB7", // mint
-  "#FFD166", // sand
-];
+export function isRoomCode(code: string) {
+  return code.length === ROOM_CODE_LENGTH && [...code].every((c) => ROOM_CODE_ALPHABET.includes(c));
+}
 
 export type DifficultyTier = "easy" | "medium" | "hard";
 export const DIFFICULTIES: DifficultyTier[] = ["easy", "medium", "hard"];
@@ -38,8 +19,8 @@ export const DIFFICULTY_LABEL: Record<DifficultyTier, string> = {
 };
 
 // the sections a new room starts with: the nine NCL categories, and wireless.
-// keyed so we can detect them vs custom sections
-// and so the UI can attach a line-art icon to each.
+// the server puts them into the room (SECTIONS in the j4den repo's ncl.js), and
+// the key is how the UI finds the icon, the blurb and the checklist of each.
 export type NclCategory = {
   key: string;
   name: string;

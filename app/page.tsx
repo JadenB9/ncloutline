@@ -47,11 +47,13 @@ export default function LandingPage() {
           Not affiliated with the National Cyber League. Don&apos;t use it during the
           Individual Game, and don&apos;t paste challenges or answers.
         </p>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
           <span>Only people with the room code can get in</span>
-          <a href="https://j4den.com" className="hover:text-text-secondary">
-            j4den.com
-          </a>
+          <nav aria-label="j4den.com" className="flex gap-4">
+            <a href="https://j4den.com/terms" className="hover:text-text-secondary">Terms</a>
+            <a href="https://j4den.com/privacy" className="hover:text-text-secondary">Privacy</a>
+            <a href="https://j4den.com" className="hover:text-text-secondary">j4den.com</a>
+          </nav>
         </div>
       </footer>
     </main>

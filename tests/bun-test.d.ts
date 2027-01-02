@@ -1,6 +1,5 @@
 // just enough of bun's test module for tsc. the full @types/bun package also
-// retypes fetch and friends for the whole app, which the supabase client
-// setup in lib/supabase/server.ts then fails against.
+// retypes fetch and friends for the whole app.
 declare module "bun:test" {
   type Fn = () => void | Promise<void>;
 
@@ -26,23 +25,4 @@ declare module "bun:test" {
   }
 
   export function expect(actual: unknown, message?: string): Matchers;
-
-  export const mock: {
-    module(name: string, factory: () => unknown): void;
-  };
-}
-
-// the parts of the mock supabase the unit tests use
-declare module "*/mock-supabase.mjs" {
-  type Row = Record<string, unknown>;
-  export function createMock(opts?: { secret?: string }): {
-    tables: Record<string, Row[]>;
-    realtime: {
-      change(type: "INSERT" | "UPDATE" | "DELETE", table: string, row: Row): void;
-      setDown(down: boolean): void;
-      topics(): string[][];
-    };
-    listen(port: number): Promise<void>;
-    close(): Promise<void>;
-  };
 }

@@ -72,7 +72,7 @@ export function QuestionCard({
   question,
   me,
   claimer,
-  csrfFetch,
+  roomFetch,
   template,
   onRemoved,
   onUpdated,
@@ -80,7 +80,7 @@ export function QuestionCard({
   question: Question;
   me: Me;
   claimer?: Member;
-  csrfFetch: RoomFetch;
+  roomFetch: RoomFetch;
   template?: NotesTemplate | null;
   onRemoved: () => void;
   onUpdated: (patch: Partial<Question>) => void;
@@ -136,9 +136,9 @@ export function QuestionCard({
     return () => offs.forEach((off) => off());
   }, [question.id, loadAnswers]);
 
-  // each write reloads this card itself; realtime keeps everyone else in sync
+  // each write reloads this card itself; the live feed keeps everyone else in sync
   async function submitAnswer(value: string, confidence: number) {
-    await csrfFetch("/api/answers", {
+    await roomFetch("/api/answers", {
       method: "PUT",
       body: JSON.stringify({ question_id: question.id, value, confidence }),
     });
@@ -146,12 +146,12 @@ export function QuestionCard({
   }
 
   async function clearMyAnswer() {
-    await csrfFetch(`/api/answers?question_id=${question.id}`, { method: "DELETE" });
+    await roomFetch(`/api/answers?question_id=${question.id}`, { method: "DELETE" });
     await loadAnswers();
   }
 
   async function toggleStrike(submissionId: string) {
-    await csrfFetch("/api/answers/strike", {
+    await roomFetch("/api/answers/strike", {
       method: "POST",
       body: JSON.stringify({ submission_id: submissionId }),
     });
@@ -159,7 +159,7 @@ export function QuestionCard({
   }
 
   async function lockAnswer(value: string) {
-    const res = await csrfFetch("/api/answers/lock", {
+    const res = await roomFetch("/api/answers/lock", {
       method: "POST",
       body: JSON.stringify({ question_id: question.id, value }),
     });
@@ -168,7 +168,7 @@ export function QuestionCard({
   }
 
   async function patchQuestion(patch: Record<string, unknown>) {
-    const res = await csrfFetch(`/api/questions/${question.id}`, {
+    const res = await roomFetch(`/api/questions/${question.id}`, {
       method: "PATCH",
       body: JSON.stringify(patch),
     });
@@ -180,7 +180,7 @@ export function QuestionCard({
 
   async function removeQuestion() {
     setConfirmDelete(false);
-    const res = await csrfFetch(`/api/questions/${question.id}`, { method: "DELETE" });
+    const res = await roomFetch(`/api/questions/${question.id}`, { method: "DELETE" });
     if (!res.ok) return;
     clearTimer(question.id);
     onRemoved();
@@ -326,7 +326,7 @@ export function QuestionCard({
             </div>
           )}
 
-          {showDiscuss && <Discussion questionId={question.id} csrfFetch={csrfFetch} />}
+          {showDiscuss && <Discussion questionId={question.id} roomFetch={roomFetch} />}
         </div>
       )}
 
@@ -693,7 +693,7 @@ function ClaimButton({
 
 // ---------- discussion ----------
 
-function Discussion({ questionId, csrfFetch }: { questionId: string; csrfFetch: RoomFetch }) {
+function Discussion({ questionId, roomFetch }: { questionId: string; roomFetch: RoomFetch }) {
   const [messages, setMessages] = useState<DiscussionMsg[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
   const [body, setBody] = useState("");
@@ -733,7 +733,7 @@ function Discussion({ questionId, csrfFetch }: { questionId: string; csrfFetch: 
     const text = body.trim();
     if (!text) return;
     setBody("");
-    const res = await csrfFetch("/api/discussion", {
+    const res = await roomFetch("/api/discussion", {
       method: "POST",
       body: JSON.stringify({ question_id: questionId, body: text }),
     });

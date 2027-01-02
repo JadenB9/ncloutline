@@ -16,11 +16,6 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: build-check-only
-      SUPABASE_SERVICE_ROLE_KEY: build-check-only
-      SUPABASE_JWT_SECRET: build-check-only-build-check-only-build
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

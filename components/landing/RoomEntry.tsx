@@ -1,15 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { Copy, Check, ArrowRight } from "lucide-react";
-import { BACKEND_ASLEEP_MSG, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "@/lib/constants";
-import { apiPath, inviteLink } from "@/lib/api-path";
-import { ensureCsrf } from "@/lib/auth/csrf-client";
+import { UNREACHABLE_MSG, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "@/lib/constants";
+import { apiPath, inviteLink, send } from "@/lib/api-path";
 
 type Mode = "join" | "create";
 
@@ -28,7 +26,7 @@ function cleanCode(raw: string) {
 // on failures. 502-504 all mean the backend isn't answering.
 async function readError(res: Response, fallback: string) {
   const data = (await res.json().catch(() => null)) as { error?: string } | null;
-  if (res.status >= 502 && res.status <= 504) return data?.error || BACKEND_ASLEEP_MSG;
+  if (res.status >= 502 && res.status <= 504) return data?.error || UNREACHABLE_MSG;
   return data?.error || fallback;
 }
 
@@ -101,8 +99,11 @@ function CodeInput({
   );
 }
 
+function enter(code: string) {
+  window.location.assign(apiPath(`/room/${code}`));
+}
+
 export function RoomEntry() {
-  const router = useRouter();
   const [mode, setMode] = useState<Mode>("join");
 
   const [code, setCode] = useState("");
@@ -147,10 +148,8 @@ export function RoomEntry() {
     setBusy(true);
     setErr(null);
     try {
-      const csrf = await ensureCsrf();
-      const res = await fetch(apiPath("/api/rooms/join"), {
+      const res = await send("/api/rooms/join", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-csrf-token": csrf },
         body: JSON.stringify({
           room_code: code,
           display_name: displayName.trim().slice(0, 32),
@@ -161,7 +160,7 @@ export function RoomEntry() {
         setErr(await readError(res, "Invalid room code or password"));
         return;
       }
-      router.push(`/room/${code}`);
+      enter(code);
     } catch {
       setErr("Network error. Try again.");
     } finally {
@@ -178,10 +177,8 @@ export function RoomEntry() {
     setBusy(true);
     setErr(null);
     try {
-      const csrf = await ensureCsrf();
-      const res = await fetch(apiPath("/api/rooms/create"), {
+      const res = await send("/api/rooms/create", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-csrf-token": csrf },
         body: JSON.stringify({
           display_name: displayName.trim().slice(0, 32),
           token: token.trim() || null,
@@ -236,7 +233,7 @@ export function RoomEntry() {
             variant="primary"
             size="lg"
             className="flex-1"
-            onClick={() => router.push(`/room/${created}`)}
+            onClick={() => enter(created)}
           >
             Enter room
           </Button>
@@ -250,7 +247,7 @@ export function RoomEntry() {
       {current && (
         <button
           type="button"
-          onClick={() => router.push(`/room/${current.room_code}`)}
+          onClick={() => enter(current.room_code)}
           className="w-full mb-5 flex items-center gap-3 rounded-lg border border-border bg-bg-elevated/60 px-3 py-2.5 text-left text-sm hover:border-border-strong"
         >
           <span className="flex-1 min-w-0 text-text-secondary">

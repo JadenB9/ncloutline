@@ -3,105 +3,77 @@
 Collaborative team workspace for practicing National Cyber League challenges. Real-time shared notes (Tiptap + Yjs), per-user answer voting with a team-confidence bar, strike votes for wrong answers, per-question discussion threads, and live presence. Up to **7 collaborators per room**.
 
 **Production:** https://j4den.com/NCLtest
-**Stack:** Next.js 15 (App Router) · React 19 · Supabase (Postgres + Realtime + RLS) · Tiptap + Yjs (over Supabase broadcast channels) · jose JWT · argon2id token hashing · Tailwind · shadcn/ui primitives · Vercel.
+**Stack:** Next.js 15 (static export) · React 19 · Tiptap + Yjs · Tailwind · shadcn/ui primitives. The rooms run on Cloudflare Workers, a Durable Object each.
 
----
+Until January 2027 this was a Next.js server on Vercel with the rooms in Supabase. Now there are no keys, no accounts and no second host to look after.
 
-## What you (the human) have to do by hand
+## Where things are
 
-I wired up everything that can be automated from code. The rest lives on external dashboards, so you have to run these once.
+This repo is the two pages: the start page and the room. `bun run build` writes them to `out/` as plain files, and j4den.com serves those.
 
-### 1. Supabase project
+The rooms themselves, with everything under `/NCLtest/api/`, are in the [j4den repo](https://github.com/JadenB9/j4den): [`workers/multiplayer/src/ncl.js`](https://github.com/JadenB9/j4den/blob/main/workers/multiplayer/src/ncl.js), tests next to it. Each room has a small database of its own there and holds a socket to everybody in it. Who may do what, the limits and the passwords are all decided there, not here.
 
-1. Go to https://supabase.com/dashboard and create a new project. Pick a region close to you.
-2. Once it boots, open **Settings → API Keys** and copy:
-   - **Project URL** → `NEXT_PUBLIC_SUPABASE_URL`
-   - **publishable key** (`sb_publishable_...`) → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - **secret key** (`sb_secret_...`) → `SUPABASE_SERVICE_ROLE_KEY` (server-only, never ship to the browser)
-   - An older project has an `anon` and a `service_role` key instead. Supabase is phasing those out around the start of 2027; the new keys go into the same two variables.
-3. Open **Settings → JWT Keys** and copy the **legacy JWT secret** → `SUPABASE_JWT_SECRET`. Don't revoke it when you switch to the new API keys.
-   - This is the critical one: our app signs its own session JWT with this secret so Supabase RLS policies can read our custom room claims via `auth.jwt()`.
-4. Open **SQL Editor → New query**, paste the contents of `supabase/migrations/0001_init.sql`, run.
-5. Repeat for the rest of `supabase/migrations/` in order (`0002_rls.sql`, `0003_fix_view_security_invoker.sql`, `0004_read_only_client_grants.sql`, `0005_rate_limit_and_rooms.sql`).
-6. Open **Database → Publications → supabase_realtime**. The migration already enabled realtime on the right tables, but double-check that these tables are toggled on: `sections`, `questions`, `answer_submissions`, `answer_strikes`, `discussion_messages`, `activity_events`, `room_members`.
-7. (Optional) **Database → Jobs**: schedule the cleanup: `select cleanup_rate_limits();` every hour, or ignore it and a row-count task will do it lazily.
-
-### 2. Local dev
+## Putting a change online
 
 ```bash
-cd ncloutline
+bun run build                          # here
+node scripts/ncl.mjs ../ncloutline     # in the j4den repo, then commit and push that one
+```
+
+A push to this repo alone changes nothing on the site. When a change needs something new from the rooms, publish the worker first and the pages after it.
+
+## Local dev
+
+```bash
+# in the j4den repo, after npm ci
+cd workers/multiplayer && npx wrangler dev --port 8788
+
+# here
 bun install
-cp .env.example .env.local
-# paste the Supabase values from step 1 above
-bun dev
-# http://localhost:3000
+bun dev          # http://localhost:3000/NCLtest
 ```
 
-Leave `NEXT_PUBLIC_BASE_PATH` empty for local; the app will run at `/` on port 3000.
-
-### 3. GitHub repo
+Rooms made like this stay on your machine. `ROOMS_URL` names another address for the rooms.
 
 ```bash
-# from the project dir
-git add -A
-git commit -m "initial NCL Arena scaffold"
-gh repo create ncloutline --private --source=. --push   # or --public
+bun run build     # the pages, as files, in out/
+bun run start     # serves out/ the way the site does
+bun run lint      # ESLint
+bun run typecheck # tsc --noEmit
+bun test          # unit tests (live connection, shared notes, flag check, timer, templates)
 ```
 
-### 4. Vercel project
+### End-to-end run
 
-1. https://vercel.com/new → Import the `ncloutline` GitHub repo.
-2. Framework preset: **Next.js**. Root directory: **./**. Build & output: defaults.
-3. Before the first deploy, go to **Project Settings → Environment Variables** and add these from `.env.example`:
-   - `NEXT_PUBLIC_SUPABASE_URL`
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `SUPABASE_SERVICE_ROLE_KEY`
-   - `SUPABASE_JWT_SECRET`
-   - `NEXT_PUBLIC_BASE_PATH` = `/NCLtest`  ← important for production
-   - `NCL_PROXY_SECRET` = any long random string, the same one as on j4den.com (step 5)
-4. Click **Deploy**.
-5. Copy your Vercel production URL. It'll look like `https://ncloutline-<hash>.vercel.app` or, if you set a custom one, `https://ncl-arena.vercel.app`. **Remember this URL** — step 5 needs it.
-6. Every future `git push origin main` auto-deploys.
+`tests/e2e/run.mjs` drives the built pages with Playwright against the real room server from a copy of the j4den repo, all on your own machine. It checks both themes, a 390px phone layout, the `/NCLtest` base path for assets and fonts, the main room flows, and two people in one room: what each sees of the other, a lost connection, a server that doesn't answer, and an expired session.
 
-### 5. Hook it up to `j4den.com/NCLtest`
+```bash
+bun run build
+J4DEN=../j4den node tests/e2e/run.mjs
+```
 
-j4den.com runs on Cloudflare Pages, and the worker in the j4den repo (`frontend/public/_worker.js`) passes everything under `/NCLtest` on to Vercel. It also adds the link home in the corner.
-
-1. Check that the address in the worker is your Vercel URL from step 4.5.
-2. Set `NCL_PROXY_SECRET` in the Pages project to the same value as on Vercel. With it the app believes the visitor's address the worker sends along. Without it everyone shares one rate limit.
-3. Publish the j4den repo, then visit https://j4den.com/NCLtest.
-
-That's it. Future iterations: push to `main` on the `ncloutline` repo → Vercel redeploys → j4den.com proxies through automatically, no j4den.com redeploy needed.
-
-`vercel.json` makes Vercel start every build from nothing and try a failed one once more. At the end of December 2026 updates that built fine on GitHub kept failing on Vercel, which starts from what an earlier build left behind, and the site stayed on an old version without a word. After an update, look whether Vercel's check on the commit is green.
-
----
+Playwright is not a dependency here; set `PLAYWRIGHT_MODULE` to an install of it, and `E2E_CHANNEL=chrome` (or `msedge`) to use the browser you have.
 
 ## How the features map to the code
 
 | Feature                  | Files |
 | ------------------------ | ----- |
-| Landing (create/join)    | `app/page.tsx`, `components/landing/*`, `app/api/rooms/{create,join}/route.ts` |
-| Room workspace layout    | `app/room/[code]/page.tsx`, `components/room/RoomShell.tsx` |
-| Section list / add / delete | `components/room/SectionList.tsx`, `app/api/sections/*` |
-| Question cards + CRUD    | `components/room/QuestionColumn.tsx`, `components/room/QuestionCard.tsx`, `app/api/questions/*` |
-| Tiptap + Yjs collab      | `components/editor/CollabEditor.tsx`, `lib/shared-doc.ts` (load, save, live edits), `app/api/questions/[id]/doc/route.ts` |
-| Live updates of everything else | `lib/live.ts` (one channel per room), `lib/supabase/client.ts` (the token that lets it see the room) |
-| Answer voting + confidence | `components/room/QuestionCard.tsx` (AnswerSection), `app/api/answers/route.ts`, `question_answer_groups` SQL view |
-| Strike votes             | `app/api/answers/strike/route.ts` |
-| "Lock as final"          | `app/api/answers/lock/route.ts` |
-| Discussion threads       | `app/api/discussion/route.ts`, `Discussion` component in QuestionCard |
-| Presence + live cursors  | `components/room/PresenceList.tsx`, Tiptap `CollaborationCursor`, `app/api/presence/route.ts` |
-| Activity feed            | `components/room/ActivityFeed.tsx`, `lib/live.ts` |
-| Rate limiting            | `lib/ratelimit.ts` + `check_rate_limit()` SQL function (Supabase Postgres, no Upstash) |
-| CSRF                     | `lib/auth/csrf.ts` + `middleware.ts` double-submit cookie |
-| JWT session              | `lib/auth/jwt.ts` (signed with `SUPABASE_JWT_SECRET` so RLS can read it), renewed by `app/api/presence/route.ts` while the room is open |
-| CSP + security headers   | `middleware.ts` |
+| Landing (create/join)    | `app/page.tsx`, `components/landing/*` |
+| Finding out which room it is | `app/room/page.tsx`, `components/room/RoomLoader.tsx` |
+| Room workspace layout    | `components/room/RoomShell.tsx` |
+| Section list / add / delete | `components/room/SectionList.tsx` |
+| Question cards + CRUD    | `components/room/QuestionColumn.tsx`, `components/room/QuestionCard.tsx` |
+| Tiptap + Yjs collab      | `components/editor/CollabEditor.tsx`, `lib/shared-doc.ts` (load, save, live edits) |
+| The socket to the room   | `lib/live.ts` |
+| Requests                 | `send` in `lib/api-path.ts` |
+| Answer voting, strikes, "Lock as final" | `components/room/QuestionCard.tsx` (AnswerSection) |
+| Discussion threads       | `Discussion` in `components/room/QuestionCard.tsx` |
+| Presence + live cursors  | `components/room/PresenceList.tsx`, Tiptap `CollaborationCursor` |
+| Activity feed            | `components/room/ActivityFeed.tsx` |
 | Light / dark theme       | `lib/theme.ts`, pre-paint script in `app/layout.tsx`, tokens in `app/globals.css` |
 | Flag format check        | `lib/flag-format.ts` (answer box in QuestionCard) |
 | Per-question stopwatch   | `lib/timer.ts` (QuestionCard header) |
 | Notes templates per module | `lib/templates.ts` |
-| Scoreboard counts        | `lib/summary.ts`, `app/api/summary/route.ts` |
 | Keyboard shortcuts       | `components/room/RoomShell.tsx` (`j` / `k` sections, `?` list, `Esc` close) |
 
 ## Theme
@@ -110,17 +82,15 @@ Dark is the default. Light is `<html data-theme="light">`, the same marker j4den
 
 Type is JetBrains Mono for headings and codes, Inter for body, loaded through `next/font`. Border radius stays small and presence uses 6px dots rather than badge pills.
 
-## Deviations from the original spec (and why)
+## Things worth knowing
 
-- **`@upstash/ratelimit` → Postgres rate limiter.** You asked to drop Upstash. `lib/ratelimit.ts` calls the `check_rate_limit()` SQL function. Fails open on DB error so a blip can't lock everyone out.
-- **`argon2-browser` → `@node-rs/argon2`.** Browser argon2 ships a WASM blob via CSP-hostile paths; the Node/Rust binding is faster, server-only (token hashing shouldn't happen in a browser anyway), and works natively on Vercel Fluid Compute.
-- **`ydoc_state` is one bytea column per question, not one per field.** The Tiptap `Collaboration` extension supports multiple named fragments in a single Y.Doc. One shared document per question keeps awareness channels (cursors) unified across prompt / notes. Matches the schema you shipped with (`ydoc_state bytea`).
-- **Room cap: 7 users.** Enforced in `app/api/rooms/join/route.ts`. Tiptap `CollaborationCursor` and Supabase Realtime both handle this count comfortably.
-- **`flag` field is no longer Tiptap.** It's the final team-agreed answer, written via the "Lock as final" button once team confidence crosses 75%. Per-user drafts are in `answer_submissions`.
+- **One Yjs document per question.** The prompt and the notes are two fragments of it, so there is one set of cursors. The pages send each other every keystroke and save now and then; the room merges what it gets with what it has, so two who save at once both keep their text.
+- **`flag` is not part of it.** It's the final answer the team agreed on, written with "Lock as final" once the team confidence reaches 75%.
+- **The session is a cookie** scripts can't read. It lasts a day, and a room that is open renews it.
 
-## Team confidence algorithm (inside `question_answer_groups` view)
+## Team confidence
 
-For a given question, group all non-dismissed submissions by normalized value, then:
+For a question, all answers that weren't dismissed are grouped by their text without regard to case, then:
 
 ```
 team_confidence = clamp(
@@ -130,22 +100,7 @@ team_confidence = clamp(
 )
 ```
 
-A lone vote at 90% scores lower than three people at 70%. The design discourages single-voice lock-ins. "Lock as final" unlocks at `team_confidence ≥ 75`.
-
-## Commands
-
-```bash
-bun dev          # dev server at http://localhost:3000
-bun run build    # production build (run once before first deploy to sanity-check)
-bun run start    # start a built server locally
-bun run lint     # ESLint
-bun run typecheck # tsc --noEmit
-bun test         # unit tests (live updates, shared notes, flag check, timer, templates, summary, jwt, csrf, csp)
-```
-
-### End-to-end run
-
-`tests/e2e/run.mjs` drives a production build with Playwright against a small mock of Supabase (`tests/e2e/mock-supabase.mjs`, with the realtime half in `mock-realtime.mjs`), so it needs no real project. It checks both themes, a 390px phone layout, the `/NCLtest` base path for assets and fonts, the main room flows, and two people in one room: what each sees of the other, a lost connection, a sleeping database, an expired session, and that somebody from another room gets nothing. Build with the mock URL baked in, then run it (the header of the script has the exact commands). Playwright is not a dependency here; set `PLAYWRIGHT_MODULE` to an install of it, and `E2E_CHANNEL=chrome` (or `msedge`) to use the browser you have.
+A lone vote at 90% scores lower than three people at 70%. The design discourages single-voice lock-ins.
 
 ### Dependency overrides
 
