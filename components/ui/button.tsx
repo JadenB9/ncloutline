@@ -9,7 +9,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          "bg-fill text-white hover:bg-fill-hover active:bg-fill-active shadow-hard",
+          "bg-fill text-fill-ink rounded-sm font-semibold hover:bg-fill-hover active:bg-fill-active",
         green:
           "bg-fill-green text-white hover:bg-fill-green-hover active:bg-fill-green-active shadow-hard",
         outline:

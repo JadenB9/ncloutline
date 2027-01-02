@@ -11,10 +11,12 @@
   :root {
     color-scheme: dark;
 
-    /* filled buttons, in both themes: deep enough for the white text on them */
-    --fill: 60 110 218;
-    --fill-hover: 50 99 205;
-    --fill-active: 42 86 182;
+    /* the main button is the text colour turned round: light on the dark page, dark on the light one */
+    --fill: 226 228 232;
+    --fill-hover: 245 246 248;
+    --fill-active: 202 205 211;
+    --on-fill: 18 20 25;
+    /* saving a checked answer stays green, deep enough for white text in both themes */
     --fill-green: 30 128 90;
     --fill-green-hover: 25 114 79;
     --fill-green-active: 21 99 68;
@@ -52,6 +54,11 @@
 
   :root[data-theme="light"] {
     color-scheme: light;
+
+    --fill: 32 35 42;
+    --fill-hover: 52 56 66;
+    --fill-active: 14 16 21;
+    --on-fill: 255 255 255;
 
     --bg-deep: 238 240 244;
     --bg-base: 244 245 248;

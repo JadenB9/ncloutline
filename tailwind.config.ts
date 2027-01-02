@@ -38,6 +38,7 @@ const config: Config = {
           DEFAULT: v("--fill"),
           hover: v("--fill-hover"),
           active: v("--fill-active"),
+          ink: v("--on-fill"),
           green: v("--fill-green"),
           "green-hover": v("--fill-green-hover"),
           "green-active": v("--fill-green-active"),

@@ -50,7 +50,7 @@ export function RoomLoader() {
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="flex-1 h-10 inline-flex items-center justify-center rounded-md bg-fill text-white text-sm font-medium hover:bg-fill-hover"
+              className="flex-1 h-10 inline-flex items-center justify-center rounded-sm bg-fill text-fill-ink text-sm font-semibold hover:bg-fill-hover"
             >
               Try again
             </button>

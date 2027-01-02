@@ -10,7 +10,7 @@ export default function NotFound() {
         </p>
         <a
           href={HOME}
-          className="h-10 inline-flex items-center justify-center rounded-md bg-fill px-4 text-white text-sm font-medium hover:bg-fill-hover"
+          className="h-10 inline-flex items-center justify-center rounded-sm bg-fill px-4 text-fill-ink text-sm font-semibold hover:bg-fill-hover"
         >
           Go to the start page
         </a>

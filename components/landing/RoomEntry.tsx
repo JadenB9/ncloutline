@@ -261,7 +261,7 @@ export function RoomEntry() {
       <div
         role="tablist"
         aria-label="Join or create a room"
-        className="grid grid-cols-2 gap-1 rounded-lg bg-bg-deep p-1 mb-6"
+        className="flex gap-6 border-b border-border mb-6"
       >
         {(["join", "create"] as const).map((m) => (
           <button
@@ -272,10 +272,10 @@ export function RoomEntry() {
             aria-controls={`panel-${m}`}
             onClick={() => switchMode(m)}
             className={[
-              "h-9 rounded-md text-sm font-medium transition-colors",
+              "h-10 -mb-px border-b-2 text-sm font-medium transition-colors",
               mode === m
-                ? "bg-bg-elevated text-text-primary shadow-hard"
-                : "text-text-secondary hover:text-text-primary",
+                ? "border-text-primary text-text-primary"
+                : "border-transparent text-text-secondary hover:text-text-primary",
             ].join(" ")}
           >
             {m === "join" ? "Join a room" : "Create a room"}
@@ -312,15 +312,12 @@ export function RoomEntry() {
             />
           </div>
           {err && <p role="alert" className="text-[13px] text-accent-red">{err}</p>}
-          <Button
-            type="submit"
-            variant="primary"
-            size="lg"
-            className="w-full"
-            disabled={busy}
-          >
-            {busy ? "Joining…" : "Join room"}
-          </Button>
+          <div className="flex items-center justify-between gap-4 pt-2">
+            <span className="text-[13px] text-text-dim">Up to seven people in a room</span>
+            <Button type="submit" variant="primary" className="h-10 flex-none px-5" disabled={busy}>
+              {busy ? "Joining…" : "Join room"}
+            </Button>
+          </div>
         </form>
       ) : (
         <form onSubmit={onCreate} className="space-y-4" role="tabpanel" id="panel-create" aria-labelledby="tab-create">
@@ -347,15 +344,12 @@ export function RoomEntry() {
             />
           </div>
           {err && <p role="alert" className="text-[13px] text-accent-red">{err}</p>}
-          <Button
-            type="submit"
-            variant="primary"
-            size="lg"
-            className="w-full"
-            disabled={busy}
-          >
-            {busy ? "Creating…" : "Create room"}
-          </Button>
+          <div className="flex items-center justify-between gap-4 pt-2">
+            <span className="text-[13px] text-text-dim">You get a code to share</span>
+            <Button type="submit" variant="primary" className="h-10 flex-none px-5" disabled={busy}>
+              {busy ? "Creating…" : "Create room"}
+            </Button>
+          </div>
         </form>
       )}
     </div>
