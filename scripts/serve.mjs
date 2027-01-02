@@ -3,7 +3,7 @@
 // the worker in the j4den repo.
 //
 //   npx wrangler dev --port 8788       in workers/multiplayer of j4den
-//   bun run build && bun run start     http://localhost:3000/NCLtest
+//   bun run build && bun run start     http://localhost:3000/ncl
 //
 // PORT and ROOMS_URL change the two addresses. the browser test uses this file
 // too, and can cut the connection or play a server that doesn't answer.
@@ -16,7 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../out");
-const BASE = "/NCLtest";
+const BASE = "/ncl";
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8",
 };

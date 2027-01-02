@@ -1,4 +1,4 @@
-// the app lives at j4den.com/NCLtest, next to the rest of the site. links and
+// the app lives at j4den.com/ncl, next to the rest of the site. links and
 // requests we write ourselves need that prefix, next only adds it to its own.
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || "";
 

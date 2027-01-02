@@ -57,7 +57,7 @@ describe("live feed of a room", () => {
     const clear = (id: number) => void jobs.delete(id);
     Object.assign(g, {
       WebSocket: FakeSocket,
-      window: Object.assign(new EventTarget(), { location: { href: "https://j4den.com/NCLtest/room/ABC234" } }),
+      window: Object.assign(new EventTarget(), { location: { href: "https://j4den.com/ncl/room/ABC234" } }),
       document: Object.assign(page, { hidden: false }),
       setTimeout: (fn: () => void, ms: number) => (jobs.set(++ids, { fn, at: now + ms }), ids),
       setInterval: (fn: () => void, ms: number) => (jobs.set(++ids, { fn, at: now + ms, every: ms }), ids),

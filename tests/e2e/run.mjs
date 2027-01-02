@@ -34,7 +34,7 @@ if (!process.env.J4DEN) {
 }
 const J4DEN = path.resolve(process.env.J4DEN);
 const PORT = Number(process.env.E2E_PORT || 3001);
-const BASE_PATH = "/NCLtest";
+const BASE_PATH = "/ncl";
 const ORIGIN = `http://localhost:${PORT}`;
 const APP = ORIGIN + BASE_PATH;
 const SHOTS = process.env.E2E_SHOTS || path.join(os.tmpdir(), "ncl-arena-e2e");

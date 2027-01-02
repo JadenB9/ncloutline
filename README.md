@@ -2,7 +2,7 @@
 
 Collaborative team workspace for practicing National Cyber League challenges. Real-time shared notes (Tiptap + Yjs), per-user answer voting with a team-confidence bar, strike votes for wrong answers, per-question discussion threads, and live presence. Up to **7 collaborators per room**.
 
-**Production:** https://j4den.com/NCLtest
+**Production:** https://j4den.com/ncl
 **Stack:** Next.js 15 (static export) · React 19 · Tiptap + Yjs · Tailwind · shadcn/ui primitives. The rooms run on Cloudflare Workers, a Durable Object each.
 
 Until January 2027 this was a Next.js server on Vercel with the rooms in Supabase. Now there are no keys, no accounts and no second host to look after.
@@ -11,7 +11,7 @@ Until January 2027 this was a Next.js server on Vercel with the rooms in Supabas
 
 This repo is the two pages: the start page and the room. `bun run build` writes them to `out/` as plain files, and j4den.com serves those.
 
-The rooms themselves, with everything under `/NCLtest/api/`, are in the [j4den repo](https://github.com/JadenB9/j4den): [`workers/multiplayer/src/ncl.js`](https://github.com/JadenB9/j4den/blob/main/workers/multiplayer/src/ncl.js), tests next to it. Each room has a small database of its own there and holds a socket to everybody in it. Who may do what, the limits and the passwords are all decided there, not here.
+The rooms themselves, with everything under `/ncl/api/`, are in the [j4den repo](https://github.com/JadenB9/j4den): [`workers/multiplayer/src/ncl.js`](https://github.com/JadenB9/j4den/blob/main/workers/multiplayer/src/ncl.js), tests next to it. Each room has a small database of its own there and holds a socket to everybody in it. Who may do what, the limits and the passwords are all decided there, not here.
 
 ## Putting a change online
 
@@ -30,7 +30,7 @@ cd workers/multiplayer && npx wrangler dev --port 8788
 
 # here
 bun install
-bun dev          # http://localhost:3000/NCLtest
+bun dev          # http://localhost:3000/ncl
 ```
 
 Rooms made like this stay on your machine. `ROOMS_URL` names another address for the rooms.
@@ -45,7 +45,7 @@ bun test          # unit tests (live connection, shared notes, flag check, timer
 
 ### End-to-end run
 
-`tests/e2e/run.mjs` drives the built pages with Playwright against the real room server from a copy of the j4den repo, all on your own machine. It checks both themes, a 390px phone layout, the `/NCLtest` base path for assets and fonts, the main room flows, and two people in one room: what each sees of the other, a lost connection, a server that doesn't answer, and an expired session.
+`tests/e2e/run.mjs` drives the built pages with Playwright against the real room server from a copy of the j4den repo, all on your own machine. It checks both themes, a 390px phone layout, the `/ncl` base path for assets and fonts, the main room flows, and two people in one room: what each sees of the other, a lost connection, a server that doesn't answer, and an expired session.
 
 ```bash
 bun run build

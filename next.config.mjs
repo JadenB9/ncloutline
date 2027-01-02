@@ -1,7 +1,7 @@
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants.js";
 
 // where the app lives on j4den.com
-const basePath = "/NCLtest";
+const basePath = "/ncl";
 
 // the rooms are kept by a worker in the j4den repo: `npx wrangler dev --port 8788`
 // in workers/multiplayer
